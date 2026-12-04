@@ -187,10 +187,10 @@ struct NadeauView: View {
                         }
                     }
                     Divider()
-                    Toggle("I checked roles, trim and scale against the supplier dieline",
+                    Toggle("I checked roles, trim and scale against the source dieline",
                            isOn: Binding(get: { job.reviewed }, set: confirmStructure))
                         .disabled(job.classifications.values.contains(.unclassified) || !job.classifications.values.contains(.cut))
-                    Text("Assign a role to every unresolved path. Mark artwork or annotations as Reference to keep them out of the print PDF.")
+                    Text("Assign every unresolved path a role. Mark annotations as Reference. Confirm the physical stock and tooling separately with your supplier.")
                         .font(.caption).foregroundStyle(.secondary)
                 }.padding(18)
             }.frame(width: 352)

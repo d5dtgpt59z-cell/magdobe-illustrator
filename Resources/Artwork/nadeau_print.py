@@ -134,11 +134,13 @@ def compare_paths(source, output):
         if len(a_items) == len(b_items) == 1 and a_items[0][0] == b_items[0][0] == "re":
             # Either winding paints an equivalent isolated rectangle.
             a_items, b_items = [a_items[0][:2]], [b_items[0][:2]]
+        same_edges = matching_edges(a_items, b_items)
+        if not same_edges and source_op == target_op == "f":
+            same_edges = matching_filled_contours(a_items, b_items)
         if (source_op != target_op or not approximately(a["rect"], b["rect"])
                 or (source_op == "f" and a.get("even_odd") != b.get("even_odd"))
                 or (source_op == "s" and a.get("closePath") != b.get("closePath"))
-                or [item[0] for item in a_items] != [item[0] for item in b_items]
-                or not approximately(list(numeric_geometry(a_items)), list(numeric_geometry(b_items)))):
+                or not same_edges):
             raise ValueError("CMYK conversion changed or reordered vector paths.")
         for key in ("fill_opacity",) if source_op == "f" else ("stroke_opacity", "width"):
             if a.get(key) is not None and (b.get(key) is None or abs(a[key] - b[key]) > .005):
@@ -147,6 +149,60 @@ def compare_paths(source, output):
 
 def fill_edges(items):
     return [item for item in items if item[0] != "c" or any(point != item[1] for point in item[2:])]
+
+
+def matching_edges(a, b):
+    return ([item[0] for item in a] == [item[0] for item in b]
+            and approximately(list(numeric_geometry(a)), list(numeric_geometry(b))))
+
+
+def filled_contours(items):
+    contours, current = [], []
+
+    def end_contour():
+        if current:
+            if current[-1][-1] != current[0][1]:
+                current.append(("l", current[-1][-1], current[0][1]))
+            contours.append(current[:])
+            current.clear()
+
+    for operator, *operands in items:
+        if operator in ("l", "c"):
+            points = tuple(tuple(point) for point in operands)
+            if current and current[-1][-1] != points[0]:
+                end_contour()
+            current.append((operator, *points))
+        elif operator == "re" and len(operands) == 2:
+            end_contour()
+            (left, top, right, bottom), orientation = operands
+            points = [(left, top), (right, top), (right, bottom), (left, bottom)]
+            if orientation == 1:
+                points.reverse()
+            elif orientation != -1:
+                raise ValueError("Unsupported winding for a filled PDF rectangle.")
+            contours.append([("l", a, b) for a, b in zip(points, points[1:] + points[:1])])
+        else:
+            end_contour()
+            contours.append([(operator, *operands)])
+    end_contour()
+    return contours
+
+
+def matching_filled_contours(a, b):
+    source, output = filled_contours(a), filled_contours(b)
+    if len(source) != len(output):
+        return False
+    for a, b in zip(source, output):
+        if matching_edges(a, b):
+            continue
+        if len(a) != len(b) or a[0][0] not in ("l", "c"):
+            return False
+        # Filling implicitly joins the final point to the start. Preserve
+        # directed edges, allowing a different vertex to start the same loop.
+        if not any(item[0] == a[0][0] and approximately(item[1], a[0][1])
+                   and matching_edges(a, b[i:] + b[:i]) for i, item in enumerate(b)):
+            return False
+    return True
 
 
 def glue_hole(items, enclosing):

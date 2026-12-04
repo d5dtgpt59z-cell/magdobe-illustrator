@@ -43,6 +43,19 @@ class NadeauPathTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "changed or reordered"):
             compare_paths([("f", first)], [("f", explicit)])
 
+    def test_filled_type_retains_directed_rectangles_and_closures(self):
+        outer = [(0, 10), (0, 0), (10, 0), (10, 10), (0, 10)]
+        inner = [(2, 2), (2, 8), (8, 8), (8, 2), (2, 2)]
+        triangle = [(20, 10), (23, 0), (25, 10), (20, 10)]
+        items = [("l", a, b) for outline in (outer, inner, triangle) for a, b in zip(outline, outline[1:])]
+        a = {"items": items, "rect": (0, 0, 25, 10), "even_odd": False}
+        b = {**a, "items": [("re", (0, 0, 10, 10), -1), ("re", (2, 2, 8, 8), 1), *items[8:-1]]}
+        compare_paths([("f", a)], [("f", b)])
+        # Winding reversal would remove the inner hole for nonzero filling.
+        b["items"][1] = ("re", (2, 2, 8, 8), -1)
+        with self.assertRaisesRegex(ValueError, "changed or reordered"):
+            compare_paths([("f", a)], [("f", b)])
+
 
 @unittest.skipUnless(production_pdf and GHOSTSCRIPT.is_file() and ICC.is_file(),
                      "Requires the pinned PressCheck, bundled Ghostscript and test-only CMYK profile")
