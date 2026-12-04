@@ -3,6 +3,7 @@
 Provider text is data. It never runs code, edits artwork, chooses a printer's
 missing tolerances, or reads an API key from a project file.
 """
+import base64
 import json
 import math
 import re
@@ -318,26 +319,38 @@ def validate_proposal(raw, current_job, instructions):
     }
 
 
-def _api_text(provider, prompt, api_key, model, base_url):
+def _api_text(provider, prompt, api_key, model, base_url, *, system=SYSTEM, reference=None):
     if not model or not model.strip():
         raise ProviderError("Enter a text-capable model for the production assistant.")
     model, base, key = _configuration(provider, api_key, model, base_url)
     headers = _headers(provider, key)
+    image = base64.b64encode(reference.read_bytes()).decode("ascii") if reference else None
     if provider == "anthropic":
         headers.pop("Authorization", None)
         headers["x-api-key"] = key
         path = "/messages"
-        payload = {"model": model, "max_tokens": 4000, "system": SYSTEM,
-                   "messages": [{"role": "user", "content": prompt}]}
+        content = prompt if not image else [
+            {"type": "text", "text": prompt},
+            {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": image}},
+        ]
+        payload = {"model": model, "max_tokens": 4000, "system": system,
+                   "messages": [{"role": "user", "content": content}]}
     elif provider == "gemini":
         path = "/models/" + urllib.parse.quote(model.removeprefix("models/"), safe="-") + ":generateContent"
-        payload = {"systemInstruction": {"parts": [{"text": SYSTEM}]},
-                   "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        parts = [{"text": prompt}]
+        if image:
+            parts.append({"inlineData": {"mimeType": "image/png", "data": image}})
+        payload = {"systemInstruction": {"parts": [{"text": system}]},
+                   "contents": [{"role": "user", "parts": parts}],
                    "generationConfig": {"responseMimeType": "application/json"}}
     else:
         path = "/chat/completions"
-        payload = {"model": model, "messages": [{"role": "system", "content": SYSTEM},
-                   {"role": "user", "content": prompt}]}
+        content = prompt if not image else [
+            {"type": "text", "text": prompt},
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64," + image}},
+        ]
+        payload = {"model": model, "messages": [{"role": "system", "content": system},
+                   {"role": "user", "content": content}]}
         if provider == "openrouter":
             payload["max_tokens"] = 4000
         elif provider == "openai":

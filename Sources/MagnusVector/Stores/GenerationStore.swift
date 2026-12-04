@@ -30,6 +30,7 @@ final class GenerationStore: ObservableObject {
     private var task: Task<Void, Never>?
     private var runID = UUID()
     private let artworkDirectory: URL
+    private var imagePanel: NSOpenPanel?
 
     init(artworkDirectory: URL = ArtworkHistory.directory, providers: ProviderSettings? = nil) {
         self.providers = providers ?? .shared
@@ -75,9 +76,18 @@ final class GenerationStore: ObservableObject {
         if panel.runModal() == .OK { reference = panel.url }
     }
     func chooseImage() {
-        let panel = NSOpenPanel(); panel.allowedContentTypes = [.png, .jpeg, .webP]; panel.allowsMultipleSelection = false
+        guard imagePanel == nil else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.png, .jpeg, .webP]
+        panel.allowsMultipleSelection = false
         panel.message = "Convert a local image into editable artwork."
-        if panel.runModal() == .OK, let url = panel.url { start(image: url) }
+        imagePanel = panel
+        panel.begin { [weak self, weak panel] response in
+            guard let self else { return }
+            let url = panel?.url
+            self.imagePanel = nil
+            if response == .OK, let url { self.start(image: url) }
+        }
     }
     func rebuildVectors() {
         guard let source = savedSource else { return }

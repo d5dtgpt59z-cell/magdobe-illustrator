@@ -44,6 +44,8 @@ struct NativeLayerOutline: NSViewRepresentable {
         var locked: Bool
         var effectiveHidden: Bool
         var effectiveLocked: Bool
+        var protected: Bool
+        var variant: Bool
     }
     final class Coordinator: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate {
         static let dragType = NSPasteboard.PasteboardType("com.builtbymagnus.vector.hierarchy-drag")
@@ -79,13 +81,15 @@ struct NativeLayerOutline: NSViewRepresentable {
                         switch shape?.kind {
                         case .ellipse: symbol = "circle"
                         case .text: symbol = "textformat"
+                        case .image: symbol = "photo"
                         case .path: symbol = "point.topleft.down.to.point.bottomright.curvepath"
                         default: symbol = "rectangle"
                         }
                     }
                     return Presentation(id: id, parent: index.parents[id], kind: node.kind, name: shape?.name ?? node.name, symbol: symbol,
                         color: shape?.fill ?? shape?.stroke ?? .ink, visible: shape?.visible ?? node.visible, locked: shape?.locked ?? node.locked,
-                        effectiveHidden: index.hidden.contains(id), effectiveLocked: index.locked.contains(id))
+                        effectiveHidden: index.hidden.contains(id), effectiveLocked: index.locked.contains(id),
+                        protected: project.nadeau?.isProtected(id, index: index) == true, variant: index.variantRoots.contains(id))
                 }
                 if rows != lastRows {
                     let oldItems = items
@@ -134,6 +138,14 @@ struct NativeLayerOutline: NSViewRepresentable {
             cell.eye.target = self; cell.eye.action = #selector(toggleVisibility(_:))
             cell.lock.toolTip = "\(row.locked ? "Unlock" : "Lock") \(row.name)\(row.effectiveLocked && !row.locked ? " (also locked by parent)" : "")"
             cell.eye.toolTip = "\(row.visible ? "Hide" : "Show") \(row.name)"
+            cell.lock.isEnabled = !row.protected
+            cell.eye.isEnabled = !row.protected && !row.variant
+            if row.protected {
+                cell.lock.toolTip = "Protected packaging layer"
+                cell.eye.toolTip = "Visibility is managed by NADEAU"
+            } else if row.variant {
+                cell.eye.toolTip = "Select the active design in NADEAU"
+            }
             cell.lock.setAccessibilityLabel(cell.lock.toolTip); cell.eye.setAccessibilityLabel(cell.eye.toolTip)
             cell.toolTip = row.kind == .group ? "Double-click to edit inside \(row.name). Drag to a layer or group to move it." : "Select \(row.name). Rename in Properties. Drag to a layer or group to move it."
             return cell

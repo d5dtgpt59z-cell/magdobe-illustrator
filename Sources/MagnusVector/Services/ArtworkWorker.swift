@@ -95,7 +95,8 @@ final class ArtworkWorker: @unchecked Sendable {
     }
     func run(mode: String, job: URL? = nil, connection: ProviderConnection? = nil, event: @escaping @Sendable ([String: Any]) -> Void) async throws {
         let runtime = try ArtworkRuntime.load()
-        let requiresCodex = mode != "trace" && (connection?.id ?? "codex") == "codex"
+        let localOnly = ["trace", "nadeau-intake", "nadeau-checks"].contains(mode)
+        let requiresCodex = !localOnly && (connection?.id ?? "codex") == "codex"
         let arguments = try runtime.arguments(mode: mode, job: job, requiresCodex: requiresCodex)
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in

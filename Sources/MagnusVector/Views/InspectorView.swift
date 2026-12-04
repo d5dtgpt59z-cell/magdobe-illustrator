@@ -27,11 +27,12 @@ struct InspectorView: View {
                             HStack {
                                 NumericField(label: "W", value: document.project.width) { v in if (1...100_000).contains(v) { session.edit("Resize Artboard") { $0.width = v }; session.fit() } }
                                 NumericField(label: "H", value: document.project.height) { v in if (1...100_000).contains(v) { session.edit("Resize Artboard") { $0.height = v }; session.fit() } }
-                            }
+                            }.disabled(document.project.nadeau != nil)
+                                .help("The imported dieline sets the packaging artboard dimensions.")
                         } else if let bounds = session.selectionBounds { transform(bounds) }
                     }
                     appearance.disabled(!session.selection.isEmpty && session.editableShapeIDs.isEmpty)
-                    if let shape = session.selectedShape, shape.kind == .text { textProperties(shape) }
+                    if let shape = session.selectedShape, shape.kind == .text { textProperties(shape).disabled(session.editableShapeIDs.isEmpty) }
                     if !session.selection.isEmpty { alignment }
                     if let shape = session.selectedShape, shape.kind == .rectangle || shape.kind == .ellipse {
                         Button("Convert to Editable Path") {
@@ -107,6 +108,11 @@ struct InspectorView: View {
         VStack(alignment: .leading, spacing: 9) {
             sectionTitle("TYPE")
             TextField("Text", text: Binding(get: { session.selectedShape?.text ?? "" }, set: { value in session.modifySelection("Edit Text") { $0.text = value } }), axis: .vertical).lineLimit(2...5).textFieldStyle(.roundedBorder).help("Edit the wording of the text object")
+            Picker("Typeface", selection: Binding(get: { session.selectedShape?.typeface ?? VectorTypeface.sans }, set: { value in
+                session.modifySelection("Typeface") { $0.typeface = value }
+            })) {
+                ForEach(VectorTypeface.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
             NumericField(label: "Size", value: shape.fontSize) { value in session.modifySelection("Font Size") { $0.fontSize = max(1, min(2000, value)) } }
         }
     }

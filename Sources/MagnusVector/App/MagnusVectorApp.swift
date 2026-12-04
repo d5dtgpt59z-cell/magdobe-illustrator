@@ -63,6 +63,7 @@ struct EditorCommands: Commands {
             Button("Production Export / Check…") { session?.showProductionSetup = true }.disabled(session == nil)
         }
         CommandMenu("Artwork") {
+            Button("NADEAU Packaging Studio…") { session?.showNadeau = true }.disabled(session == nil)
             Button("Draw with AI…") { session?.showGeneration = true }.keyboardShortcut("g", modifiers: [.command, .shift]).disabled(session == nil)
             Divider()
             Button("Pencil") { session?.selectTool(.pencil) }.disabled(session == nil)

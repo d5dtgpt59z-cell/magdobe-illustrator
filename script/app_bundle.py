@@ -19,7 +19,7 @@ def stage(binary, output, runtime_python=None, build_number="5"):
     shutil.copy2(binary, temporary)
     temporary.chmod(0o755)
     temporary.replace(target)
-    for name in ("artwork_worker.py", "provider_api.py", "production_assistant.py"):
+    for name in ("artwork_worker.py", "provider_api.py", "production_assistant.py", "nadeau_intake.py", "nadeau_design.py", "nadeau_checks.py"):
         shutil.copy2(ROOT / "Resources/Artwork" / name, resources / "Artwork" / name)
     shutil.copy2(ROOT / "Resources/AppIcon/Magdobe.icns", resources / "Magdobe.icns")
     runtime = resources / "runtime.json"

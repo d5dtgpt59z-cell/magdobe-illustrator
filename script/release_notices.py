@@ -11,7 +11,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGES = ("vtracer", "svgpathtools", "numpy", "scipy", "svgwrite", "certifi", "pyinstaller",
-            "defusedxml", "pydantic", "pydantic_core", "annotated_types", "typing_extensions", "typing_inspection", "Pillow", "PyMuPDF", "pikepdf", "lxml")
+            "defusedxml", "pydantic", "pydantic_core", "annotated_types", "typing_extensions", "typing_inspection", "Pillow", "PyMuPDF", "pikepdf", "lxml",
+            "zstandard", "zxing-cpp", "reportlab", "charset-normalizer")
 # Canonical https://www.gnu.org/licenses/agpl-3.0.txt, verified 2026-11-16.
 AGPL_SHA256 = "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0"
 

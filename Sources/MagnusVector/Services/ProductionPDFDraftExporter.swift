@@ -32,6 +32,11 @@ enum ProductionPDFDraftExporter {
         context.clip(to: media)
         context.translateBy(x: layout.x, y: layout.y); context.scaleBy(x: layout.scale, y: layout.scale)
         context.clip(to: CGRect(x: 0, y: 0, width: project.width, height: project.height))
+        for glue in project.nadeauGlueMasks {
+            context.addRect(CGRect(x: 0, y: 0, width: project.width, height: project.height))
+            context.addPath(glue.cgPath)
+            context.clip(using: .evenOdd)
+        }
         let ids = Set(included)
         progress(0, project.shapes.count)
         for (offset, shape) in project.shapes.enumerated() {

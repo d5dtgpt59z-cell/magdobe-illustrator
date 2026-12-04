@@ -25,10 +25,12 @@ struct HierarchyIndex {
     var hidden: Set<UUID> = []
     var locked: Set<UUID> = []
     var blockedContainers: Set<UUID> = []
+    var variantRoots: Set<UUID> = []
     var shapeIndices: [UUID: Int] = [:]
     var productionRoles: [UUID: ProductionRole] = [:]
 
     init(_ project: VectorProject) {
+        variantRoots = Set(project.nadeau?.variants.map(\.id) ?? [])
         for (i, shape) in project.shapes.enumerated() { shapeIndices[shape.id] = i }
         func visit(_ items: [VectorNode], parent: UUID?, hiddenAncestor: Bool, lockedAncestor: Bool, role: ProductionRole?) {
             for node in items {
@@ -59,7 +61,7 @@ struct HierarchyIndex {
         Set(roots(in: selection).flatMap { nodes[$0]?.objectIDs ?? [] })
     }
     func canEdit(_ id: UUID) -> Bool {
-        guard nodes[id] != nil, !locked.contains(id), !hidden.contains(id) else { return false }
+        guard nodes[id] != nil, !variantRoots.contains(id), !locked.contains(id), !hidden.contains(id) else { return false }
         // Never partially transform/delete a container around a locked descendant.
         return !blockedContainers.contains(id)
     }

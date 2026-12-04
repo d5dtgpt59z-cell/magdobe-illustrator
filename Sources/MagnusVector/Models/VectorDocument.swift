@@ -25,8 +25,12 @@ final class VectorDocument: ReferenceFileDocument {
     required init(configuration: ReadConfiguration) throws {
         guard let data = configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
         project = try JSONDecoder().decode(VectorProject.self, from: data).validated()
+        if let job = project.nadeau, NadeauJob.hash(job.source) != job.fingerprint { throw NadeauError.source }
     }
-    func snapshot(contentType: UTType) throws -> VectorProject { project }
+    func snapshot(contentType: UTType) throws -> VectorProject {
+        if project.nadeau != nil { return try project.validated() }
+        return project
+    }
     func fileWrapper(snapshot: VectorProject, configuration: WriteConfiguration) throws -> FileWrapper {
         let encoder = JSONEncoder()
         return FileWrapper(regularFileWithContents: try encoder.encode(snapshot))

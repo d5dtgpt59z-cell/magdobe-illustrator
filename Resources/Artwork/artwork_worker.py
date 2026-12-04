@@ -216,7 +216,10 @@ def trace(source, job, detail):
         match=re.fullmatch(r'translate\(\s*([-\d.]+)[,\s]+([-\d.]+)\s*\)',transform)
         if not match:raise RuntimeError('Unsupported trace transform.')
         offset=complex(*map(float,match.groups()));contours=[]
-        for sub in parse_path(element.get('d')).continuous_subpaths():
+        for sub in parse_path(element.get('d') or '').continuous_subpaths():
+            # VTracer can emit move-only contours for tiny isolated regions.
+            if not sub:
+                continue
             anchors=[anchor(sub[0].start,offset)]
             for seg in sub:
                 if isinstance(seg,QuadraticBezier):seg=CubicBezier(seg.start,seg.start+2/3*(seg.control-seg.start),seg.end+2/3*(seg.control-seg.end),seg.end)
@@ -225,7 +228,7 @@ def trace(source, job, detail):
                 target=anchor(seg.end,offset)
                 if isinstance(seg,CubicBezier):target['incoming']=point(seg.control2,offset)
                 anchors.append(target)
-            if abs(sub[-1].end-sub[0].start)<0.001:
+            if len(anchors) > 2 and abs(sub[-1].end-sub[0].start)<0.001:
                 if 'incoming' in anchors[-1]:anchors[0]['incoming']=anchors[-1]['incoming']
                 anchors.pop()
             contours.append(anchors);nodes+=len(anchors)
@@ -265,7 +268,7 @@ def claude_cli(prompt=None,job=None,model=''):
     if not result: raise RuntimeError('Claude Code returned no prompt suggestion.')
     return result[:16000]
 
-def production_cli(provider, system, prompt, job, model, codex):
+def production_cli(provider, system, prompt, job, model, codex, reference=None):
     """Use an existing account connection without granting artwork/file-edit tools."""
     global server
     if provider == 'codex':
@@ -274,7 +277,9 @@ def production_cli(provider, system, prompt, job, model, codex):
         args = [codex, 'exec', '--ignore-user-config', '--ignore-rules', '--sandbox', 'read-only',
                 '--ephemeral', '--skip-git-repo-check', '--disable', 'shell_tool', '--disable', 'apps',
                 '--output-last-message', str(output_file), '-']
-        if model: args += ['--model', model]
+        if reference:
+            args[-1:-1] = ['--image', str(reference)]
+        if model: args[-1:-1] = ['--model', model]
         supplied = system + '\n\nSOURCE DATA:\n' + prompt
     else:
         executable = shutil.which('claude')
@@ -304,7 +309,7 @@ def production_cli(provider, system, prompt, job, model, codex):
 
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('mode',choices=['check','generate','trace','improve','print-spec']);p.add_argument('--codex');p.add_argument('--request');p.add_argument('--job');args=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('mode',choices=['check','generate','trace','improve','print-spec','nadeau-intake','nadeau-design','nadeau-image','nadeau-checks']);p.add_argument('--codex');p.add_argument('--request');p.add_argument('--job');args=p.parse_args()
     config=json.loads(os.environ.get('MAGDOBE_PROVIDER_CONFIG','{"provider":"codex"}'))
     provider=config.get('provider','codex');api_key=os.environ.pop('MAGDOBE_PROVIDER_API_KEY','')
     if args.mode=='check':
@@ -316,6 +321,25 @@ def main():
         emit('connected',message=message);return
     job=Path(args.job).resolve();job.mkdir(parents=True,exist_ok=True)
     request=json.loads(Path(args.request).read_text())
+    if args.mode.startswith('nadeau-'):
+        if args.mode == 'nadeau-intake':
+            from nadeau_intake import inspect_dieline
+            result = inspect_dieline(Path(request['path']), request.get('page_index', 0), environment=external_process_environment())
+        elif args.mode == 'nadeau-checks':
+            if getattr(sys, 'frozen', False):
+                raise RuntimeError('Run NADEAU production checks with the bundled PressCheck worker.')
+            from importlib import import_module
+            result = import_module('nadeau_checks').run(job, request)
+        elif args.mode == 'nadeau-design':
+            from nadeau_design import plan
+            plan(request, config, api_key, job, codex=args.codex, run_cli=production_cli)
+            emit('done', message='Design directions ready'); return
+        else:
+            from nadeau_design import imagery
+            imagery(request, config, api_key, job, generate_codex=lambda folder, payload: Codex(args.codex).generate(folder, payload))
+            emit('done', message='Product imagery ready for review'); return
+        (job / 'result.json').write_text(json.dumps(result, allow_nan=False), encoding='utf-8')
+        emit('done', message='NADEAU operation complete'); return
     if args.mode=='print-spec':
         from production_assistant import propose
         emit('connecting',message='Reading your printer specifications with the selected AI provider…')

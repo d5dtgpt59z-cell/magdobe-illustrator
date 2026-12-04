@@ -19,9 +19,10 @@ struct ProductionSetupView: View {
         _iccProfile = State(initialValue: project.productionICCProfile)
     }
     private var valid: Bool { (try? spec.validated()) != nil }
+    private var canDeliver: Bool { valid && (project.nadeau == nil || (try? spec.layout(for: project)) != nil) }
     private var controlsBusy: Bool { workflow.busy || workflow.choosingDestination || importingICC }
     private var validPDF: Bool {
-        guard valid, let settings = spec.pdf, (try? settings.validated(requireProfile: true)) != nil,
+        guard canDeliver, let settings = spec.pdf, (try? settings.validated(requireProfile: true)) != nil,
               let iccProfile else { return false }
         return !iccProfile.isEmpty && iccProfile.count <= ProductionICCProfile.maximumBytes
     }
@@ -48,11 +49,11 @@ struct ProductionSetupView: View {
                         profileFields
                         ProductionPDFSettingsView(settings: $spec.pdf, profileData: $iccProfile, importing: $importingICC)
                             .disabled(controlsBusy)
-                        ProductionAssistantView(spec: $spec).disabled(controlsBusy)
+                        ProductionAssistantView(spec: Binding(get: { spec }, set: { spec = preservingDieline($0) })).disabled(controlsBusy)
                     }.frame(maxWidth: .infinity)
                     VStack(alignment: .leading, spacing: 14) {
                         ProductionPreviewView(project: project, spec: spec)
-                        Text(spec.placement == .fitTrim ? "Fit within trim: preserves the whole artboard and may leave unprinted margins. Bleed is not invented." : "Fill through bleed: uniformly scales and centers the artboard; parts outside the bleed rectangle are cropped in this delivery copy.")
+                        Text(project.nadeau != nil ? "The reviewed dieline is placed at its imported scale." : spec.placement == .fitTrim ? "Fit within trim: preserves the whole artboard and may leave unprinted margins. Bleed is not invented." : "Fill through bleed: uniformly scales and centers the artboard; parts outside the bleed rectangle are cropped in this delivery copy.")
                             .font(.caption).foregroundStyle(.secondary)
                         Label("Editable SVG · separate production PDF", systemImage: "info.circle").font(.caption)
                         Text("Production SVG stays RGB. Production PDF uses the imported printer profile and supported finalizer checks. Roles alone do not create spot-ink plates; supplier proof approval remains separate.")
@@ -85,10 +86,10 @@ struct ProductionSetupView: View {
                 else {
                     Button("Save Setup") { saveSetup() }.disabled(!valid || controlsBusy).help("Store these requirements and the active ICC profile in the editable project, with undo support")
                     Menu("Export") {
-                        Button("Production SVG…") { workflow.export(project: project, spec: spec) }.disabled(!valid)
+                        Button("Production SVG…") { workflow.export(project: project, spec: spec) }.disabled(!canDeliver)
                         Button("Production PDF…") { if let iccProfile { workflow.exportPDF(project: project, spec: spec, icc: iccProfile) } }.disabled(!validPDF)
                     }.disabled(controlsBusy).help("Export a physically sized editable SVG or a finalized production PDF")
-                    Button("Check Locally") { workflow.check(project: project, spec: spec) }.buttonStyle(.borderedProminent).disabled(!valid || controlsBusy)
+                    Button("Check Locally") { workflow.check(project: project, spec: spec) }.buttonStyle(.borderedProminent).disabled(!canDeliver || controlsBusy)
                         .help("Check a snapshot with bundled PressCheck. No artwork or provider key is uploaded.")
                 }
             }
@@ -113,7 +114,7 @@ struct ProductionSetupView: View {
                 Picker("Workflow", selection: $spec.workflow) {
                     Text("Trading card").tag(ProductionSpec.Workflow.tradingCard)
                     Text("Packaging").tag(ProductionSpec.Workflow.packaging)
-                }.help("Choose the rule context; structural packaging still requires an approved dieline")
+                }.disabled(project.nadeau != nil).help("Choose the rule context; structural packaging still requires an approved dieline")
                 Text("Defaults are an unconfirmed example, not supplier specifications.").font(.caption).foregroundStyle(.secondary)
             }.padding(8)
         }.disabled(controlsBusy)
@@ -123,12 +124,12 @@ struct ProductionSetupView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Picker("Display units", selection: $inches) { Text("Millimeters").tag(false); Text("Inches").tag(true) }.pickerStyle(.segmented)
                     .help("Display dimensions in inches or millimeters; the project stores millimeters")
-                HStack { dimension("Trim W", key: \.trimWidthMM); dimension("Trim H", key: \.trimHeightMM) }
+                HStack { dimension("Trim W", key: \.trimWidthMM); dimension("Trim H", key: \.trimHeightMM) }.disabled(project.nadeau != nil)
                 HStack { dimension("Bleed", key: \.bleedMM); dimension("Safe inset", key: \.safeMM) }
                 Picker("Artwork placement", selection: $spec.placement) {
                     Text("Fit within trim").tag(ProductionSpec.Placement.fitTrim)
                     Text("Fill through bleed · crop").tag(ProductionSpec.Placement.fillBleed)
-                }.help("Both choices preserve the aspect ratio. The original paths and artboard stay unchanged.")
+                }.disabled(project.nadeau != nil).help("Both choices preserve the aspect ratio. The original paths and artboard stay unchanged.")
                 Picker("Edge intent", selection: $spec.bleedIntent) {
                     Text("Full bleed").tag(ProductionSpec.BleedIntent.fullBleed)
                     Text("Intentional white border").tag(ProductionSpec.BleedIntent.whiteBorder)
@@ -213,7 +214,17 @@ struct ProductionSetupView: View {
             do { iccProfile = try ProductionICCLibrary().load(descriptor) }
             catch { iccProfile = nil }
         } else { iccProfile = nil }
-        spec = next
+        spec = preservingDieline(next)
+    }
+
+    private func preservingDieline(_ updated: ProductionSpec) -> ProductionSpec {
+        guard let job = project.nadeau else { return updated }
+        var fixed = updated
+        fixed.workflow = .packaging
+        fixed.trimWidthMM = job.trim.width / ProductionSpec.pointsPerMM
+        fixed.trimHeightMM = job.trim.height / ProductionSpec.pointsPerMM
+        fixed.placement = spec.placement
+        return fixed
     }
 }
 
@@ -281,7 +292,7 @@ private struct ProductionOptionalNumber: View {
     private func sync() { draft = value.map { SVGExporter.number($0) } ?? "" }
 }
 
-private struct ProductionReportSummary: View {
+struct ProductionReportSummary: View {
     let result: ProductionCheckResult
     let open: () -> Void
     var body: some View {

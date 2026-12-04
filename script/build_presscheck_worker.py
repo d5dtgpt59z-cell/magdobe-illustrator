@@ -11,6 +11,7 @@ import subprocess
 import sys
 import urllib.parse
 import urllib.request
+import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -122,6 +123,10 @@ def build(output, override=None):
     (resources / "source-revision.json").write_text(json.dumps({"repository": "https://github.com/d5dtgpt59z-cell/presscheck", "revision": revision}) + "\n")
     # Ship the exact source used to build this independent AGPL helper.
     run(["git", "archive", "--format=zip", "--output", resources / "PressCheck-source.zip", revision], cwd=source)
+    with zipfile.ZipFile(resources / "PressCheck-source.zip", mode="a", compression=zipfile.ZIP_DEFLATED) as archive:
+        for relative in ("Resources/Artwork/nadeau_checks.py", "Resources/Artwork/nadeau_print.py",
+                         "script/presscheck_entry.py", "script/PressCheckWorker.spec"):
+            archive.write(ROOT / relative, arcname="magdobe-integration/" + relative)
     shutil.copyfile(source / "LICENSE", resources / "PressCheck-LICENSE.txt")
     browser_notices(source / "frontend", resources)
     upstream_sources(resources)

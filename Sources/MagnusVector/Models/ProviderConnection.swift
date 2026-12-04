@@ -14,7 +14,7 @@ struct ProviderConnection: Sendable {
         guard settings.assistant != .none else { throw ArtworkError.message("Choose a prompt assistant in AI Providers settings first.") }
         return try connection(id: settings.assistant.rawValue, settings: settings)
     }
-    @MainActor private static func connection(id: String, settings: ProviderSettings) throws -> Self {
+    @MainActor static func connection(id: String, settings: ProviderSettings) throws -> Self {
         let profile = settings.profile(for: id)
         if id == "codex" || id == "claudeCLI" {
             return Self(id: id, model: profile.model, baseURL: "", apiKey: nil)

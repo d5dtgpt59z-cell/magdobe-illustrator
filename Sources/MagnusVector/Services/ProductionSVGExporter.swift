@@ -31,9 +31,16 @@ enum ProductionSVGExporter {
         try emit("<metadata id=\"magdobe-production-job\">\(SVGExporter.escape(String(decoding: job, as: UTF8.self)))</metadata>\n")
         try emit("<defs><clipPath id=\"magdobe_production_bleed_clip\" clipPathUnits=\"userSpaceOnUse\"><rect x=\"0\" y=\"0\" width=\"\(n(width))\" height=\"\(n(height))\"/></clipPath></defs>\n")
         try emit("<g id=\"magdobe_production_placement\" clip-path=\"url(#magdobe_production_bleed_clip)\"><g transform=\"matrix(\(n(layout.scale)) 0 0 \(n(layout.scale)) \(n(layout.x)) \(n(layout.y)))\">\n")
+        var glueClips: [String] = []
+        for (index, glue) in project.nadeauGlueMasks.enumerated() {
+            let clip = "nadeau_glue_\(index)"
+            let page = "M0,0 H\(n(project.width)) V\(n(project.height)) H0 Z"
+            try emit("<defs><clipPath id=\"\(clip)\" clipPathUnits=\"userSpaceOnUse\"><path clip-rule=\"evenodd\" d=\"\(page) \(SVGExporter.pathData(glue))\"/></clipPath></defs>\n")
+            glueClips.append(clip)
+        }
         var editable = options
         editable.entireArtboard = true
-        try SVGExporter.serialize(project, options: editable, embedded: true, emit: emit, progress: progress)
+        try SVGExporter.serialize(project, options: editable, embedded: true, glueClips: glueClips, emit: emit, progress: progress)
         try emit("</g></g></svg>\n")
     }
 }

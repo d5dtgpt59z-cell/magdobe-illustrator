@@ -53,6 +53,7 @@ struct ContentView: View {
         .background(PaperTexture.surface)
         .preferredColorScheme(.light)
         .tint(PaperTexture.accent)
+        .sheet(isPresented: $session.showNadeau) { NadeauView(session: session) }
         .sheet(isPresented: $session.showGeneration) { GenerationView(session: session) }
         .sheet(isPresented: $session.showProductionSetup) { ProductionSetupView(session: session, project: document.project) }
         .sheet(item: $session.exportFormat) { format in
@@ -63,6 +64,8 @@ struct ContentView: View {
                 Label("Magdobe Illustrator", systemImage: "point.3.connected.trianglepath.dotted").font(.headline)
             }
             ToolbarItemGroup {
+                Button { session.showNadeau = true } label: { Label("NADEAU", systemImage: "shippingbox") }
+                    .help("Open the NADEAU packaging studio")
                 Button { session.showGeneration = true } label: { Label("Draw with AI", systemImage: "sparkles") }.help("Describe artwork and generate editable vectors with your selected provider (⇧⌘G)")
                 Divider()
                 Button { session.undo() } label: { Image(systemName: "arrow.uturn.backward") }.disabled(!session.canUndo).help("Undo (⌘Z)")

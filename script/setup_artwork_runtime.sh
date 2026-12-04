@@ -19,3 +19,8 @@ fi
 if ! "$RUNTIME_DIR/bin/python" -c 'import vtracer,svgpathtools' >/dev/null 2>&1; then
   "$RUNTIME_DIR/bin/python" -m pip install --disable-pip-version-check vtracer==0.6.15 svgpathtools==1.8.0
 fi
+if ! "$RUNTIME_DIR/bin/python" -c 'import pikepdf, zstandard, pymupdf, PIL, reportlab, zxingcpp, defusedxml' >/dev/null 2>&1; then
+  "$RUNTIME_DIR/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: \
+    'pikepdf>=9,<11' 'zstandard>=0.23,<0.26' 'PyMuPDF>=1.24,<3' 'Pillow>=10,<14' \
+    'reportlab>=4,<5; python_version < "3.10"' 'reportlab>=4,<6; python_version >= "3.10"' 'zxing-cpp>=2.3,<4' 'defusedxml>=0.7,<1'
+fi

@@ -79,9 +79,14 @@ extension EditorSession {
         }
         selection.subtract(ids); selection.formUnion(children); reconcileHierarchyState()
     }
-    func newLayer(inside parent: UUID? = nil) {
+    func newLayer(inside requestedParent: UUID? = nil) {
+        let parent = requestedParent ?? document.project.nadeau?.selected
+        guard document.project.nadeau == nil || parent != nil else {
+            error = "Create or select a NADEAU design before adding layers."
+            return
+        }
         let index = document.hierarchyIndex
-        if let parent, index.nodes[parent]?.kind != .layer || !index.canEdit(parent) { return }
+        if let parent, index.nodes[parent]?.kind != .layer || (!index.variantRoots.contains(parent) && !index.canEdit(parent)) { return }
         let count = index.nodes.values.filter { $0.kind == .layer }.count
         let layer = VectorNode(kind: .layer, name: "Layer \(count + 1)")
         structuralEdit("New Layer") { p in p.updateHierarchy { nodes in
@@ -93,14 +98,15 @@ extension EditorSession {
         }
     }
     func renameSelection(_ name: String) {
-        guard let node = selectedNode else { return }
+        guard let node = selectedNode, document.project.nadeau?.isProtected(node.id, index: document.hierarchyIndex) != true else { return }
         if node.kind == .object { modifySelection("Rename") { $0.name = name }; return }
         edit("Rename") { p in p.updateHierarchy { VectorProject.editNode(node.id, in: &$0) { $0.name = name } } }
     }
     func toggleNode(_ id: UUID, visibility: Bool) {
         finishPath()
         let index = document.hierarchyIndex
-        guard let node = index.nodes[id] else { return }
+        guard let node = index.nodes[id], document.project.nadeau?.isProtected(id, index: index) != true else { return }
+        if visibility, document.project.nadeau?.variants.contains(where: { $0.id == id }) == true { return }
         edit(visibility ? "Toggle Visibility" : "Toggle Lock") { p in
             if node.kind == .object, let i = index.shapeIndices[id] {
                 if visibility { p.shapes[i].visible.toggle() } else { p.shapes[i].locked.toggle() }
@@ -138,7 +144,7 @@ extension EditorSession {
     }
     struct Destination { var parent: UUID? }
     func insertionDestination() -> Destination? {
-        let parent = isolatedGroupID ?? activeLayerID
+        let parent = isolatedGroupID ?? activeLayerID ?? document.project.nadeau?.selected
         if let parent {
             let index = document.hierarchyIndex
             guard index.ancestors(of: parent).count < 64 else {
@@ -147,6 +153,9 @@ extension EditorSession {
             guard index.nodes[parent] != nil, !index.hidden.contains(parent), !index.locked.contains(parent) else {
                 error = "The active layer is hidden or locked. Show or unlock it, or select another layer before drawing."; return nil
             }
+        }
+        if document.project.nadeau != nil, parent == nil {
+            error = "Select a NADEAU design before adding artwork."; return nil
         }
         return Destination(parent: parent)
     }
@@ -163,7 +172,8 @@ extension EditorSession {
             reorder(&nodes)
         } }
     }
-    func canMove(_ ids: Set<UUID>, to parent: UUID?) -> Bool {
+    func canMove(_ ids: Set<UUID>, to requestedParent: UUID?) -> Bool {
+        let parent = requestedParent ?? document.project.nadeau?.selected
         let index = document.hierarchyIndex, roots = index.roots(in: ids)
         guard !roots.isEmpty, roots.allSatisfy({ index.canEdit($0) }) else { return false }
         if let parent {
@@ -173,7 +183,8 @@ extension EditorSession {
         }
         return true
     }
-    func moveNodes(_ ids: Set<UUID>, to parent: UUID?) {
+    func moveNodes(_ ids: Set<UUID>, to requestedParent: UUID?) {
+        let parent = requestedParent ?? document.project.nadeau?.selected
         guard canMove(ids, to: parent) else { return }
         let index = document.hierarchyIndex, roots = index.roots(in: ids)
         let moved = roots.compactMap { index.nodes[$0] }

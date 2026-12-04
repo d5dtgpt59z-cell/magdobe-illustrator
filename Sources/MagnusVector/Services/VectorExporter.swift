@@ -15,9 +15,16 @@ enum VectorRenderer {
             let graphics = NSGraphicsContext(cgContext: context, flipped: true)
             NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = graphics
             let style = NSMutableParagraphStyle(); style.lineBreakMode = .byWordWrapping
-            let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: shape.fontSize, weight: .regular), .foregroundColor: (shape.fill ?? .ink).nsColor, .paragraphStyle: style]
-            (shape.text as NSString).draw(in: shape.bounds, withAttributes: attributes)
+            let attributes: [NSAttributedString.Key: Any] = [.font: shape.font, .foregroundColor: (shape.fill ?? .ink).nsColor, .paragraphStyle: style]
+            (shape.text as NSString).draw(in: shape.textDrawingBounds, withAttributes: attributes)
             NSGraphicsContext.restoreGraphicsState()
+            return
+        }
+        if shape.kind == .image {
+            guard let data = shape.imagePNG, let image = VectorImageAsset.image(data) else { return }
+            context.translateBy(x: shape.x, y: shape.y + shape.height)
+            context.scaleBy(x: 1, y: -1)
+            context.draw(image, in: CGRect(x: 0, y: 0, width: shape.width, height: shape.height))
             return
         }
         let geometry = path ?? shape.cgPath

@@ -76,6 +76,26 @@ class DetailTests(unittest.TestCase):
             self.assertAlmostEqual(anchor['outgoing']['x'], 2.5678, places=12)
             self.assertEqual(len(p['shapes'][0]['anchors']), 2)
 
+    def test_move_only_specks_do_not_abort_editable_trace(self):
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">'
+            '<path fill="#cccccc" d="M3,3"/>'
+            '<path fill="#123456" d="M2,2 C0,9 9,9 2,2 Z"/>'
+            '</svg>'
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def fake(_source, target, **_kwargs):
+                Path(target).write_text(svg)
+            with patch('vtracer.convert_image_to_svg_py', side_effect=fake):
+                result = self.trace(root / 'unused.png', root / 'trace', 'Balanced')
+            self.assertEqual(len(result['shapes']), 1)
+            anchors = result['shapes'][0]['anchors']
+            self.assertEqual(len(anchors), 2)
+            self.assertEqual(anchors[0]['point'], anchors[1]['point'])
+            self.assertIn('outgoing', anchors[0])
+            self.assertIn('incoming', anchors[1])
+
     def test_complexity_error_leaves_existing_native_result_untouched(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp); source = root / 'source.png'; write_test_png(source)

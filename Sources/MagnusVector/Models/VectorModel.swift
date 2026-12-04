@@ -43,7 +43,30 @@ struct Anchor: Codable, Equatable, Identifiable {
     }
 }
 
-enum ShapeKind: String, Codable { case rectangle, ellipse, path, text }
+enum ShapeKind: String, Codable { case rectangle, ellipse, path, text, image }
+
+enum VectorTypeface: String, Codable, CaseIterable {
+    case sans, serif, mono, race, technical
+
+    var title: String {
+        switch self {
+        case .sans: "Sans Serif"
+        case .serif: "Serif"
+        case .mono: "Monospaced"
+        case .race: "Condensed Heavy Italic"
+        case .technical: "DIN Condensed Bold"
+        }
+    }
+    func font(size: Double) -> NSFont {
+        switch self {
+        case .sans: NSFont.systemFont(ofSize: size, weight: .regular)
+        case .serif: NSFont(name: "Georgia", size: size) ?? .systemFont(ofSize: size)
+        case .mono: NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
+        case .race: NSFont(name: "AvenirNextCondensed-HeavyItalic", size: size) ?? .systemFont(ofSize: size, weight: .heavy)
+        case .technical: NSFont(name: "DINCondensed-Bold", size: size) ?? .systemFont(ofSize: size, weight: .bold)
+        }
+    }
+}
 
 struct VectorShape: Codable, Equatable, Identifiable {
     var id = UUID()
@@ -63,6 +86,14 @@ struct VectorShape: Codable, Equatable, Identifiable {
     var locked = false
     var text = "Type something"
     var fontSize: Double = 48
+    var typeface: VectorTypeface? = nil
+    var imagePNG: Data? = nil
+    var font: NSFont { (typeface ?? .sans).font(size: fontSize) }
+    var textDrawingBounds: CGRect {
+        guard typeface == .race || typeface == .technical else { return bounds }
+        let inset = min(width * 0.12, fontSize * 0.13)
+        return bounds.insetBy(dx: inset, dy: min(height * 0.05, fontSize * 0.035))
+    }
     // Additional closed contours share the primary contour's fill and winding rule.
     var subpaths: [[Anchor]]? = nil
     var contours: [[Anchor]] {
@@ -82,7 +113,7 @@ struct VectorShape: Codable, Equatable, Identifiable {
         switch kind {
         case .rectangle: path.addRect(CGRect(x: x, y: y, width: width, height: height))
         case .ellipse: path.addEllipse(in: CGRect(x: x, y: y, width: width, height: height))
-        case .text: path.addRect(CGRect(x: x, y: y, width: width, height: height))
+        case .text, .image: path.addRect(CGRect(x: x, y: y, width: width, height: height))
         case .path:
             for contour in contours {
                 guard let first = contour.first else { continue }
@@ -102,7 +133,7 @@ struct VectorShape: Codable, Equatable, Identifiable {
         } else { path.addLine(to: b.point.cg) }
     }
     func hitTest(_ point: CGPoint, tolerance: CGFloat) -> Bool {
-        if kind == .text { return bounds.contains(point) }
+        if kind == .text || kind == .image { return bounds.contains(point) }
         if fill != nil, cgPath.contains(point) { return true }
         return cgPath.copy(strokingWithWidth: max(strokeWidth, tolerance * 2), lineCap: .round, lineJoin: .round, miterLimit: 10).contains(point)
     }
@@ -153,6 +184,7 @@ struct VectorProject: Codable, Equatable {
     var hierarchy: [VectorNode]? = nil
     var production: ProductionSpec? = nil
     var productionICCProfile: Data? = nil
+    var nadeau: NadeauJob? = nil
 
     func validated() throws -> VectorProject {
         guard version == 1 || version == 2 else { throw ValidationError.unsupportedVersion }
@@ -165,6 +197,9 @@ struct VectorProject: Codable, Equatable {
             guard [s.x, s.y, s.width, s.height, s.strokeWidth, s.opacity, s.fontSize].allSatisfy(valid),
                   s.width >= 0, s.height >= 0, s.strokeWidth >= 0, (0...1).contains(s.opacity), s.fontSize > 0,
                   colors.allSatisfy({ [$0.red, $0.green, $0.blue, $0.alpha].allSatisfy { $0.isFinite && (0...1).contains($0) } }) else { throw ValidationError.invalidGeometry }
+            if s.kind == .image {
+                guard let png = s.imagePNG, VectorImageAsset.isPNG(png) else { throw ValidationError.invalidGeometry }
+            }
             // Validate contours in place instead of allocating a second array of every coordinate.
             for contour in s.contours { for anchor in contour {
                 guard validPoint(anchor.point), anchor.incoming.map(validPoint) ?? true,
@@ -172,6 +207,7 @@ struct VectorProject: Codable, Equatable {
             } }
         }
         try validateHierarchy()
+        if let nadeau { try nadeau.validate(in: self) }
         if let production { _ = try production.validated() }
         if let productionICCProfile {
             guard let descriptor = production?.pdf?.iccProfile else { throw ProductionPDFError.invalidProfile }

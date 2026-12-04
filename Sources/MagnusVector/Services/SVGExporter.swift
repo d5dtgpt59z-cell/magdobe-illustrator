@@ -22,7 +22,7 @@ enum SVGExportError: LocalizedError {
     }
 }
 
-/// SVG 1.1 geometry, without embedded bitmaps or an application-specific artwork payload.
+/// SVG 1.1 geometry with self-contained placed image objects.
 /// The production file path streams one object at a time to an atomic replacement file.
 /// `data` uses the identical serializer for clipboard use and automated validation.
 enum SVGExporter {
@@ -74,7 +74,7 @@ enum SVGExporter {
         guard !bounds.isNull else { throw SVGExportError.emptyDrawing }
         return CGRect(x: bounds.minX, y: bounds.minY, width: max(1, bounds.width), height: max(1, bounds.height))
     }
-    static func serialize(_ project: VectorProject, options: SVGExportOptions, embedded: Bool = false, emit: (String) throws -> Void, progress: (Int, Int) -> Void = { _, _ in }) throws {
+    static func serialize(_ project: VectorProject, options: SVGExportOptions, embedded: Bool = false, glueClips: [String] = [], emit: (String) throws -> Void, progress: (Int, Int) -> Void = { _, _ in }) throws {
         _ = try project.validated()
         let box = try viewport(project, options: options)
         let newline = options.optimize ? "" : "\n"
@@ -111,7 +111,10 @@ enum SVGExporter {
                 try line("<g id=\"layer_\(s.id.uuidString.lowercased())\" data-name=\"\(name)\"><title>\(name)</title>")
             }
             // Named native objects retain order, visibility and IDs even when group wrappers are off.
-            let role = hierarchy.productionRoles[s.id].map { " data-production-role=\"\($0.rawValue)\"" } ?? ""
+            let productionRole = hierarchy.productionRoles[s.id]
+            let clips = (productionRole == nil || productionRole == .artwork || productionRole == .barcode) ? glueClips : []
+            for clip in clips { try line("<g clip-path=\"url(#\(clip))\">") }
+            let role = productionRole.map { " data-production-role=\"\($0.rawValue)\"" } ?? ""
             let identity = "id=\"\(id)\" data-name=\"\(name)\"\(role)\(s.locked ? " data-magdobe-locked=\"true\"" : "")\(s.visible ? "" : " display=\"none\"")"
             let fill = s.kind == .text ? (s.fill ?? .ink) : s.fill
             var appearance = "fill=\"\(fill.map(color) ?? "none")\" fill-opacity=\"\(number(fill?.alpha ?? 1))\" opacity=\"\(number(s.opacity))\" fill-rule=\"nonzero\""
@@ -119,7 +122,9 @@ enum SVGExporter {
                 appearance += " stroke=\"\(s.stroke.map(color) ?? "none")\" stroke-opacity=\"\(number(s.stroke?.alpha ?? 1))\" stroke-width=\"\(number(s.strokeWidth))\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-miterlimit=\"10\""
             }
             let title = "<title>\(name)</title>"
-            if s.kind != .text, s.fill != nil, s.stroke != nil, s.strokeWidth > 0, s.opacity < 1 {
+            if s.kind == .image, let png = s.imagePNG {
+                try line("<image \(identity) xmlns:xlink=\"http://www.w3.org/1999/xlink\" x=\"\(number(s.x))\" y=\"\(number(s.y))\" width=\"\(number(s.width))\" height=\"\(number(s.height))\" opacity=\"\(number(s.opacity))\" preserveAspectRatio=\"none\" xlink:href=\"data:image/png;base64,\(png.base64EncodedString())\">\(title)</image>")
+            } else if s.kind != .text, s.fill != nil, s.stroke != nil, s.strokeWidth > 0, s.opacity < 1 {
                 // Core Graphics applies global alpha to each paint operation separately. A single SVG
                 // element's opacity composites fill+stroke together, which changes their overlap.
                 // Keep the two native paint operations in one editable object group for exact fidelity.
@@ -132,6 +137,7 @@ enum SVGExporter {
             } else { switch s.kind {
             case .rectangle, .ellipse, .path:
                 try line(geometry(s, identity: identity, appearance: appearance, title: title))
+            case .image: break
             case .text:
                 let layout = SVGTextLayout(s)
                 let clipping = "clip-path=\"url(#text_clip_\(s.id.uuidString.lowercased()))\""
@@ -139,7 +145,9 @@ enum SVGExporter {
                     let path = try layout.outline()
                     try line("<path \(identity) d=\"\(pathData(path))\" \(appearance) \(clipping)>\(title)</path>")
                 } else {
-                    try line("<text \(identity) \(appearance) \(clipping) font-size=\"\(number(s.fontSize))\" font-family=\"&apos;\(escape(layout.fontFamily))&apos;, &apos;Helvetica Neue&apos;, Helvetica, Arial, sans-serif\" xml:space=\"preserve\" data-magdobe-text-box=\"\([s.x,s.y,s.width,s.height].map(number).joined(separator: " "))\">")
+                    let weighted = s.typeface == .race ? "900" : (s.typeface == .technical ? "700" : "400")
+                    let fontStyle = s.typeface == .race ? "italic" : "normal"
+                    try line("<text \(identity) \(appearance) \(clipping) font-size=\"\(number(s.fontSize))\" font-weight=\"\(weighted)\" font-style=\"\(fontStyle)\" font-family=\"&apos;\(escape(layout.fontFamily))&apos;, &apos;Helvetica Neue&apos;, Helvetica, Arial, sans-serif\" xml:space=\"preserve\" data-magdobe-text-box=\"\([s.x,s.y,s.width,s.height].map(number).joined(separator: " "))\">")
                     try line(title)
                     for fragment in layout.lines {
                         // Explicit baselines preserve native word wrapping instead of leaving it to SVG viewers.
@@ -150,6 +158,7 @@ enum SVGExporter {
             }
             }
             if options.preserveEditableLayers && project.hierarchy == nil { try line("</g>") }
+            for _ in clips { try line("</g>") }
             completed += 1
             if completed % 32 == 0 || completed == project.shapes.count { progress(completed, project.shapes.count) }
         }
@@ -181,7 +190,7 @@ enum SVGExporter {
             return "<ellipse \(identity) cx=\"\(number(s.x + s.width / 2))\" cy=\"\(number(s.y + s.height / 2))\" rx=\"\(number(s.width / 2))\" ry=\"\(number(s.height / 2))\" \(appearance)>\(title)</ellipse>"
         case .path:
             return "<path \(identity) d=\"\(pathData(s))\" \(appearance)>\(title)</path>"
-        case .text: return ""
+        case .text, .image: return ""
         }
     }
     static func pathData(_ shape: VectorShape) -> String {
@@ -228,12 +237,13 @@ struct SVGTextLayout {
     let source: String
     init(_ shape: VectorShape) {
         source = shape.text
-        let font = NSFont.systemFont(ofSize: shape.fontSize, weight: .regular)
+        let font = shape.font
         fontFamily = font.familyName ?? font.fontName
         let style = NSMutableParagraphStyle(); style.lineBreakMode = .byWordWrapping
         let storage = NSTextStorage(string: shape.text, attributes: [.font: font, .paragraphStyle: style])
         let manager = NSLayoutManager(); manager.usesFontLeading = true
-        let container = NSTextContainer(containerSize: NSSize(width: shape.width, height: .greatestFiniteMagnitude)); container.lineFragmentPadding = 0
+        let frame = shape.textDrawingBounds
+        let container = NSTextContainer(containerSize: NSSize(width: frame.width, height: .greatestFiniteMagnitude)); container.lineFragmentPadding = 0
         manager.addTextContainer(container); storage.addLayoutManager(manager)
         manager.ensureLayout(for: container)
         let range = manager.glyphRange(for: container)
@@ -243,7 +253,7 @@ struct SVGTextLayout {
             let chars = manager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
             let attributed = storage.attributedSubstring(from: chars)
             let location = manager.location(forGlyphAt: glyphs.location)
-            fragments.append(Line(text: attributed.string, origin: CGPoint(x: shape.x + rect.minX, y: shape.y + rect.minY + location.y), attributed: attributed))
+            fragments.append(Line(text: attributed.string, origin: CGPoint(x: frame.minX + rect.minX, y: frame.minY + rect.minY + location.y), attributed: attributed))
         }
         lines = fragments
     }

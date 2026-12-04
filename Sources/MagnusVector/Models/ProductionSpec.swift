@@ -93,6 +93,19 @@ struct ProductionSpec: Codable, Equatable {
     }
     func layout(for project: VectorProject) throws -> ProductionLayout {
         _ = try validated(); _ = try project.validated()
+        if let job = project.nadeau {
+            guard job.allowsProduction, job.selected != nil else { throw NadeauError.review }
+            let trim = job.printRect
+            let pt = Self.pointsPerMM
+            guard workflow == .packaging, abs(trim.width / pt - trimWidthMM) < 0.05,
+                  abs(trim.height / pt - trimHeightMM) < 0.05 else { throw NadeauError.printScale }
+            guard bleedMM * pt <= min(trim.minX, trim.minY, project.width - trim.maxX,
+                                       project.height - trim.maxY) + 0.15 else {
+                throw NadeauError.message("The requested bleed extends outside the preserved source canvas.")
+            }
+            return ProductionLayout(scale: 1, x: bleedMM * pt - trim.minX, y: bleedMM * pt - trim.minY,
+                                    width: project.width, height: project.height)
+        }
         let target = placement == .fitTrim ? trimRect : CGRect(x: 0, y: 0, width: bleedWidthMM, height: bleedHeightMM)
         let pt = Self.pointsPerMM
         let sx = target.width * pt / project.width, sy = target.height * pt / project.height

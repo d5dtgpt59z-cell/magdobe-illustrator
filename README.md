@@ -65,6 +65,10 @@ Exports and preview project saves run in the background, write atomically, and s
 
 SVG remains RGB. PDF paint operations can be reconstructed or clipped by the production converter; the editable project and SVG retain their object identities and layers. Spot separations, K-only black overrides, ink-limit verification, tooling approval and physical fit are not provided. Supported PDF checks are not full independent ISO conformance certification or supplier approval. See [production PDF workflow and limits](docs/production-pdf.md).
 
+## Design packaging in NADEAU
+
+Open **NADEAU** in a new document to import a protected dieline, generate four editable designs, revise them through conversation, compare SKU versions, and preview supported cartons as they fold. The workspace brings together PressCheck, full-scale proofs, printer-profile export, and barcode and QR decoding. [NADEAU workflow and interoperability](docs/nadeau.md)
+
 ## Draw with AI
 
 Click **Draw with AI** in the toolbar, or press **Shift-Command-G**. Describe your artwork, choose the image style, composition, and vector detail, then click **Generate Editable Artwork**. Compare **Editable vectors** with **Source image**, then **Add to Canvas**. Insertion is one undoable action; a blank document adopts the generated image size, while an existing document fits the new artwork inside its artboard.
