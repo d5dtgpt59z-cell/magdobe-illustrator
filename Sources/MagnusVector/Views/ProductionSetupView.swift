@@ -53,8 +53,27 @@ struct ProductionSetupView: View {
         Binding(get: { spec[keyPath: key] / (inches ? 25.4 : 1) }, set: { spec[keyPath: key] = $0 * (inches ? 25.4 : 1) })
     }
     var body: some View {
+        ZStack {
+            workspace.disabled(showQuickTour).accessibilityHidden(showQuickTour)
+            if showQuickTour {
+                Color.black.opacity(0.18).accessibilityHidden(true)
+                printTour.padding(24)
+            }
+        }
+        .frame(width: 900, height: 790)
+        .background(PaperTexture.surface).preferredColorScheme(.light).tint(PaperTexture.accent)
+        .interactiveDismissDisabled(controlsBusy || showQuickTour)
+        .onChange(of: spec) { old, next in
+            workflow.clearReceipts()
+            message = nil
+            var priorRequirements = old; priorRequirements.supplierConfirmed = next.supplierConfirmed
+            if old.supplierConfirmed, priorRequirements != next { spec.supplierConfirmed = false }
+        }
+        .onDisappear { workflow.cancel() }
+    }
+    private var workspace: some View {
         let issue = deliveryIssue
-        VStack(alignment: .leading, spacing: 14) {
+        return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 5) {
                     Label("Print Workspace", systemImage: "printer").font(.title2.bold())
@@ -64,12 +83,14 @@ struct ProductionSetupView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button { showQuickTour.toggle() } label: {
-                    Label(showQuickTour ? "Hide Tour" : "Quick Tour", systemImage: "questionmark.circle")
+                Button {
+                    NSApp.keyWindow?.makeFirstResponder(nil)
+                    showQuickTour = true
+                } label: {
+                    Label("Quick Tour", systemImage: "questionmark.circle")
                 }.disabled(controlsBusy)
             }
             Divider()
-            if showQuickTour { printTour }
             ScrollView {
                 HStack(alignment: .top, spacing: 20) {
                     VStack(alignment: .leading, spacing: 16) {
@@ -90,16 +111,7 @@ struct ProductionSetupView: View {
             if let issue { Label(issue, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(.red) }
             Divider()
             actions(canDeliver: issue == nil)
-        }.padding(24).frame(width: 900, height: 790)
-            .background(PaperTexture.surface).preferredColorScheme(.light).tint(PaperTexture.accent)
-            .interactiveDismissDisabled(controlsBusy || showQuickTour)
-            .onChange(of: spec) { old, next in
-                workflow.clearReceipts()
-                message = nil
-                var priorRequirements = old; priorRequirements.supplierConfirmed = next.supplierConfirmed
-                if old.supplierConfirmed, priorRequirements != next { spec.supplierConfirmed = false }
-            }
-            .onDisappear { workflow.cancel() }
+        }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
     private var printTour: some View {
         let saveInstructions = hasPackagingImages
@@ -181,10 +193,7 @@ struct ProductionSetupView: View {
         let canSavePDF = canDeliver && pdfConfigured
         let emphasizeSave = canSavePDF && workflow.result.map { $0.report.status != "fail" } == true
         return HStack(spacing: 10) {
-            Button(showQuickTour ? "Close Tour" : "Done") {
-                if showQuickTour { showQuickTour = false }
-                else { dismiss() }
-            }.keyboardShortcut(.cancelAction).disabled(controlsBusy)
+            Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).disabled(controlsBusy)
             Spacer()
             if workflow.busy {
                 Button("Cancel") { workflow.cancel() }
