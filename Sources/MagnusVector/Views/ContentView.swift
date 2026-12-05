@@ -45,6 +45,7 @@ struct ContentView: View {
                             openProject: { NSDocumentController.shared.openDocument(nil) },
                             generate: { session.showGeneration = true },
                             makeBox: { session.showNadeau = true },
+                            showTour: { session.showQuickTour = true },
                             dismiss: { dismissedQuickStart = true }
                         )
                         Divider()
@@ -70,6 +71,14 @@ struct ContentView: View {
         .background(PaperTexture.surface)
         .preferredColorScheme(.light)
         .tint(PaperTexture.accent)
+        .sheet(isPresented: $session.showQuickTour) {
+            QuickTourView(title: "Magdobe Quick Tour", steps: Self.tourSteps, finishTitle: "Try the Pencil",
+                          onClose: { session.showQuickTour = false }, onFinish: {
+                session.selectTool(.pencil)
+                dismissedQuickStart = true
+                session.showQuickTour = false
+            }).frame(width: 470).padding(14).background(PaperTexture.surface)
+        }
         .sheet(isPresented: $session.showNadeau) { NadeauView(session: session) }
         .sheet(isPresented: $session.showGeneration) { GenerationView(session: session) }
         .sheet(isPresented: $session.showProductionSetup) { ProductionSetupView(session: session, project: document.project) }
@@ -104,6 +113,12 @@ struct ContentView: View {
         }
         .alert("Couldn’t complete the action", isPresented: Binding(get: { session.error != nil }, set: { if !$0 { session.error = nil } })) { Button("OK") { session.error = nil } } message: { Text(session.error ?? "") }
     }
+
+    private static let tourSteps: [QuickTourStep] = [
+        .init(title: "Draw on the canvas", detail: "Choose Pencil and drag across the white canvas. Use Rectangle or Ellipse to draw a shape the same way.", icon: "pencil.line"),
+        .init(title: "Move it and make it yours", detail: "Choose the arrow and click what you drew. Drag it to move it, or change its color in Properties.", icon: "cursorarrow.rays"),
+        .init(title: "Save your drawing", detail: "Choose Save Project to keep editing later. Use Export to share a PDF, SVG, or image.", icon: "square.and.arrow.down")
+    ]
 }
 
 struct ToolRail: View {

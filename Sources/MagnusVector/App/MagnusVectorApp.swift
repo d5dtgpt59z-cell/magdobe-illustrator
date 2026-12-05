@@ -30,6 +30,7 @@ struct EditorCommands: Commands {
     @FocusedObject private var session: EditorSession?
     var body: some Commands {
         CommandGroup(after: .help) {
+            Button("Magdobe Quick Tour") { session?.showQuickTour = true }.disabled(session == nil)
             Divider()
             Button("Magdobe Support") { NSWorkspace.shared.open(URL(string: "https://builtbymagnus.com/magdobe/support/")!) }
             Button("Privacy Policy") { NSWorkspace.shared.open(URL(string: "https://builtbymagnus.com/magdobe/privacy/")!) }

@@ -51,6 +51,7 @@ struct NadeauView: View {
     @State private var pressCheck: ProductionCheckResult?
     @State private var showCheckDetails = false
     @State private var makingWithAI = false
+    @State private var showingQuickTour = false
 
     init(session: EditorSession) {
         self.session = session
@@ -64,6 +65,23 @@ struct NadeauView: View {
     private let pt = ProductionSpec.pointsPerMM
 
     var body: some View {
+        ZStack {
+            workspace.disabled(showingQuickTour).accessibilityHidden(showingQuickTour)
+            if showingQuickTour {
+                Color.black.opacity(0.18).accessibilityHidden(true)
+                quickTour.padding(24)
+            }
+        }
+        .frame(width: 1030, height: 720)
+        .background(PaperTexture.surface).tint(PaperTexture.accent)
+        .interactiveDismissDisabled(worker.busy || showingQuickTour)
+        .onAppear(perform: loadJob)
+        .onChange(of: document.revision) { _, _ in check = nil; pressCheck = nil }
+        .sheet(isPresented: $showingCopy, content: approvedCopy)
+        .sheet(isPresented: $showingSKU, content: skuEditor)
+    }
+
+    private var workspace: some View {
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: 14) {
                 Image(systemName: "shippingbox.fill").font(.system(size: 23, weight: .medium)).foregroundStyle(.tint)
@@ -75,6 +93,12 @@ struct NadeauView: View {
                 }
                 Spacer()
                 if job != nil { steps.disabled(worker.busy) }
+                Button {
+                    NSApp.keyWindow?.makeFirstResponder(nil)
+                    showingQuickTour = true
+                } label: {
+                    Label("Quick Tour", systemImage: "questionmark.circle")
+                }.disabled(worker.busy)
             }.padding(.horizontal, 22).padding(.vertical, 15)
             Divider()
             Group {
@@ -99,14 +123,30 @@ struct NadeauView: View {
                 else if let job { nextAction(job) }
             }.padding(.horizontal, 22).frame(minHeight: 60)
         }
-        .frame(width: 1030, height: 720)
-        .background(PaperTexture.surface).tint(PaperTexture.accent)
-        .interactiveDismissDisabled(worker.busy)
-        .onAppear(perform: loadJob)
-        .onChange(of: document.revision) { _, _ in check = nil; pressCheck = nil }
-        .sheet(isPresented: $showingCopy, content: approvedCopy)
-        .sheet(isPresented: $showingSKU, content: skuEditor)
     }
+
+    private var quickTour: some View {
+        let canLoadSample = job == nil && project.shapes.isEmpty
+        let canOpenFold = job != nil && NadeauFoldMap.infer(in: project) != nil
+        let finishTitle = canLoadSample ? "Try the sample box" : canOpenFold ? "Open Fold" : nil
+        return QuickTourView(title: "Make a box", steps: Self.tourSteps, finishTitle: finishTitle,
+                             onClose: { showingQuickTour = false }, onFinish: finishTitle == nil ? nil : {
+            showingQuickTour = false
+            if canLoadSample { loadSample() }
+            else if canOpenFold { tab = .fold }
+        })
+    }
+
+    private static let tourSteps = [
+        QuickTourStep(title: "Box", detail: "Open a flat box template. Check its size and label any unmarked cut or fold lines.",
+                      icon: Tab.dieline.icon),
+        QuickTourStep(title: "Art", detail: "Draw on the canvas, place a Magdobe artwork file, or make design directions from a brief.",
+                      icon: Tab.designs.icon),
+        QuickTourStep(title: "Fold", detail: "Move the Fold slider to close the panels. Drag the box to see the other faces.",
+                      icon: Tab.fold.icon),
+        QuickTourStep(title: "Save", detail: "Save an editable project. Check your box template and artwork before you export a print proof.",
+                      icon: Tab.production.icon)
+    ]
 
     private var steps: some View {
         HStack(spacing: 6) {

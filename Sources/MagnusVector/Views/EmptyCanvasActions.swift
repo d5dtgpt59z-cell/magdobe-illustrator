@@ -5,6 +5,7 @@ struct EmptyCanvasActions: View {
     let openProject: () -> Void
     let generate: () -> Void
     let makeBox: () -> Void
+    let showTour: () -> Void
     let dismiss: () -> Void
 
     var body: some View {
@@ -30,6 +31,8 @@ struct EmptyCanvasActions: View {
                     tile("Make a Box", hint: "Open Nadeaumatic", symbol: "shippingbox", action: makeBox)
                 }
             }
+            Button(action: showTour) { Label("Quick Tour", systemImage: "play.circle") }
+                .buttonStyle(.borderless)
         }
         .padding(14)
         .background(.background.opacity(0.38))

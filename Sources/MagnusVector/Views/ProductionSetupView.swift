@@ -9,6 +9,7 @@ struct ProductionSetupView: View {
     @State private var importingICC = false
     @State private var inches = false
     @State private var showPrinterDetails = false
+    @State private var showQuickTour = false
     @State private var profiles = ProductionProfiles.load()
     @State private var message: String?
     @State private var messageIsError = false
@@ -54,14 +55,21 @@ struct ProductionSetupView: View {
     var body: some View {
         let issue = deliveryIssue
         VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 5) {
-                Label("Print Workspace", systemImage: "printer").font(.title2.bold())
-                Text(hasPackagingImages
-                     ? "Check the artwork at print size and save the printer settings for your box."
-                     : "Check the artwork at print size, then save a PDF using your printer’s color profile.")
-                    .foregroundStyle(.secondary)
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Label("Print Workspace", systemImage: "printer").font(.title2.bold())
+                    Text(hasPackagingImages
+                         ? "Check the artwork at print size and save the printer settings for your box."
+                         : "Check the artwork at print size, then save a PDF using your printer’s color profile.")
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button { showQuickTour.toggle() } label: {
+                    Label(showQuickTour ? "Hide Tour" : "Quick Tour", systemImage: "questionmark.circle")
+                }.disabled(controlsBusy)
             }
             Divider()
+            if showQuickTour { printTour }
             ScrollView {
                 HStack(alignment: .top, spacing: 20) {
                     VStack(alignment: .leading, spacing: 16) {
@@ -84,7 +92,7 @@ struct ProductionSetupView: View {
             actions(canDeliver: issue == nil)
         }.padding(24).frame(width: 900, height: 790)
             .background(PaperTexture.surface).preferredColorScheme(.light).tint(PaperTexture.accent)
-            .interactiveDismissDisabled(controlsBusy)
+            .interactiveDismissDisabled(controlsBusy || showQuickTour)
             .onChange(of: spec) { old, next in
                 workflow.clearReceipts()
                 message = nil
@@ -92,6 +100,26 @@ struct ProductionSetupView: View {
                 if old.supplierConfirmed, priorRequirements != next { spec.supplierConfirmed = false }
             }
             .onDisappear { workflow.cancel() }
+    }
+    private var printTour: some View {
+        let saveInstructions = hasPackagingImages
+            ? "Use CMYK PDF mode and click Save Printer Setup. Open Nadeaumatic → Save → Save print PDF with images. Ghostscript applies your profile and Magdobe checks the PDF before saving. Ask your printer to approve a physical proof."
+            : "Click Save Print PDF. Ghostscript applies your printer profile and Magdobe checks the PDF before saving. Ask your printer to approve a physical proof."
+        return QuickTourView(
+            title: "Prepare a print file",
+            steps: [
+                QuickTourStep(title: "Check the file",
+                              detail: "Set the printed size and bleed, then click Check File. PressCheck checks the artwork locally and lists issues to review.",
+                              icon: "checkmark.shield"),
+                QuickTourStep(title: "Choose the printer’s profile",
+                              detail: "Use Choose Printer Profile to import the printer’s CMYK ICC file. Enter the printer condition ID from the same specifications.",
+                              icon: "slider.horizontal.3"),
+                QuickTourStep(title: "Save the print PDF", detail: saveInstructions, icon: "arrow.down.document")
+            ],
+            finishTitle: "Done",
+            onClose: { showQuickTour = false },
+            onFinish: { showQuickTour = false }
+        )
     }
     private var placementDescription: String {
         if project.nadeau != nil { return "The dieline stays at its imported scale." }
@@ -153,7 +181,10 @@ struct ProductionSetupView: View {
         let canSavePDF = canDeliver && pdfConfigured
         let emphasizeSave = canSavePDF && workflow.result.map { $0.report.status != "fail" } == true
         return HStack(spacing: 10) {
-            Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).disabled(controlsBusy)
+            Button(showQuickTour ? "Close Tour" : "Done") {
+                if showQuickTour { showQuickTour = false }
+                else { dismiss() }
+            }.keyboardShortcut(.cancelAction).disabled(controlsBusy)
             Spacer()
             if workflow.busy {
                 Button("Cancel") { workflow.cancel() }

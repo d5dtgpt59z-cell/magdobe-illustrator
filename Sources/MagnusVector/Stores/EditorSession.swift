@@ -48,6 +48,7 @@ final class EditorSession: ObservableObject {
     @Published var selectedAnchor: Int?
     @Published var selectedContour = 0
     @Published var error: String?
+    @Published var showQuickTour = false
     @Published var showNadeau = false
     @Published var showGeneration = false
     @Published var showProductionSetup = false

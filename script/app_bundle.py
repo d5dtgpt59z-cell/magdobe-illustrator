@@ -40,7 +40,7 @@ def stage(binary, output, runtime_python=None, build_number="5"):
         "NSPrincipalClass": "NSApplication",
         "CFBundleIconFile": "Magdobe",
         "NSHighResolutionCapable": True,
-        "NSHumanReadableCopyright": "Copyright © 2026 Built by Magnus. Magdobe source MIT; separate PressCheck helper AGPL. See ThirdPartyNotices.",
+        "NSHumanReadableCopyright": "© 2026 Built By Magnus. Magdobe source MIT; separate PressCheck helper AGPL. See ThirdPartyNotices.",
         "UTExportedTypeDeclarations": [{
             "UTTypeIdentifier": "com.builtbymagnus.vector",
             "UTTypeDescription": "Magdobe Illustrator Project",
