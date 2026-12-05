@@ -2,6 +2,11 @@ import SwiftUI
 import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationOpenUntitledFile(_ sender: NSApplication) -> Bool {
+        NSDocumentController.shared.newDocument(nil)
+        return true
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
@@ -52,18 +57,17 @@ struct EditorCommands: Commands {
                 .keyboardShortcut("s", modifiers: [.command, .shift]).disabled(session == nil)
         }
         CommandGroup(after: .saveItem) {
-            Button("Open Production Workspace…") { ProductionStudioLauncher.shared.open() }
-            Button("Production Setup…") { session?.showProductionSetup = true }.disabled(session == nil)
+            Button("Open Print Workspace in Browser…") { ProductionStudioLauncher.shared.open() }
+            Button("Check and Save a Print PDF…") { session?.showProductionSetup = true }.disabled(session == nil)
             Menu("Export") {
                 ForEach(ExportFormat.allCases, id: \.self) { format in Button("\(format.rawValue.uppercased())…") { session?.export(format) } }
                 Divider()
-                Button("Production PDF / PDF/X…") { session?.showProductionSetup = true }
+                Button("Print PDF…") { session?.showProductionSetup = true }
             }
             .disabled(session == nil)
-            Button("Production Export / Check…") { session?.showProductionSetup = true }.disabled(session == nil)
         }
         CommandMenu("Artwork") {
-            Button("NADEAU Packaging Studio…") { session?.showNadeau = true }.disabled(session == nil)
+            Button("Nadeaumatic Packaging Studio…") { session?.showNadeau = true }.disabled(session == nil)
             Button("Draw with AI…") { session?.showGeneration = true }.keyboardShortcut("g", modifiers: [.command, .shift]).disabled(session == nil)
             Divider()
             Button("Pencil") { session?.selectTool(.pencil) }.disabled(session == nil)

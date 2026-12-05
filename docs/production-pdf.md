@@ -1,16 +1,18 @@
 # Printer-profile production PDF export
 
-Open **File → Export → Production PDF / PDF/X…** or **File → Production Export / Check…**. This is a separate delivery-copy workflow. Ordinary SVG/PDF/PNG exports retain their existing behavior; the editable project remains the master.
+Open **Print** in the toolbar or choose **File → Check and Save a Print PDF…**. This is a separate delivery-copy workflow. Ordinary SVG/PDF/PNG exports retain their existing behavior; the editable project remains the master.
 
 ## Use your printer's specification
 
 1. Enter actual trim width/height, bleed, safe inset, source reference and applicable limits. Review **Fit within trim** versus **Fill through bleed**; both preserve aspect ratio, and fill can crop the delivery copy.
-2. Enable **Production PDF** and choose **CMYK PDF** or **PDF/X-4**. Other PDF/X variants, including PDF/X-1a, are unsupported and are not silently substituted.
-3. Choose **Import Printer ICC…** and select the printer's CMYK output profile. The importer requires a valid printer/output-class ICC v2 or v4 profile, four CMYK channels, a valid tag structure and a maximum size of 16 MiB. RGB/display/DeviceLink/damaged profiles are rejected. No default printer profile is selected.
+2. Under **PDF Format and Color Options**, choose **CMYK PDF** or **PDF/X-4**. Other PDF/X variants, including PDF/X-1a, are unsupported and are not silently substituted.
+3. Choose **Choose Printer Profile…** and select the printer's CMYK output profile. The importer requires a valid printer/output-class ICC v2 or v4 profile, four CMYK channels, a valid tag structure and a maximum size of 16 MiB. RGB/display/DeviceLink/damaged profiles are rejected. No default printer profile is selected.
 4. Enter the output condition identifier supplied for the job and, where available, its description and registry reference. The registry is metadata; it is never fetched. Select the rendering intent and black point compensation requested by the printer. Black generation follows the profile; K-only overrides are not implemented.
-5. Export the production PDF and review its report. Only an output that passes the supported file checks replaces the destination. Failures preserve an existing destination and retain working copies and an actionable report.
+5. Choose **Check File** to review the PressCheck findings, then use **Save Print PDF…**. Only an output that passes the supported file checks replaces the destination. Failures preserve an existing destination and retain working copies and an actionable report.
 
 The setup thumbnail is an RGB placement preview. It is not a calibrated CMYK soft proof or a contract proof.
+
+For Nadeaumatic designs with placed images, select **Use CMYK PDF for this box**, fill in the profile and condition ID, and choose **Save Printer Setup**. In Nadeaumatic, use **Save → Save print PDF with images…**.
 
 ## What gets exported
 

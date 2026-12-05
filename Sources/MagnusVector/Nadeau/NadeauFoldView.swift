@@ -3,10 +3,11 @@ import SceneKit
 import SwiftUI
 
 struct NadeauFoldView: View {
+    private static let startingZoom = 1.35
     private let project: VectorProject
     private let map: NadeauFoldMap?
     @State private var progress = 1.0
-    @State private var zoom = 1.0
+    @State private var zoom = Self.startingZoom
     @State private var reset = UUID()
 
     init(project: VectorProject) {
@@ -22,18 +23,24 @@ struct NadeauFoldView: View {
                     .clipShape(.rect(cornerRadius: 8))
                     .accessibilityLabel("Interactive carton. Drag to orbit.")
                 HStack {
+                    Button {
+                        progress = progress > 0.5 ? 0 : 1
+                    } label: {
+                        Label(progress > 0.5 ? "Unfold box" : "Fold box", systemImage: "cube")
+                    }.controlSize(.large)
+                    Divider().frame(height: 18)
                     Slider(value: $progress, in: 0...1) { Text("Fold") }
                     Text(progress, format: .percent.precision(.fractionLength(0)))
                         .monospacedDigit()
                     Slider(value: $zoom, in: 0.6...2.5) { Text("Zoom") }
-                    Button("Reset View") { reset = UUID(); zoom = 1 }
+                    Button("Reset View") { reset = UUID(); zoom = Self.startingZoom }
                 }
-                Text("Drag to orbit. The straight-tuck proof uses the classified cut and crease paths. Check fit and closure on a physical sample.")
+                Text("Drag the box to turn it. Check fit and closure on a physical sample.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         } else {
-            ContentUnavailableView("Fold preview unavailable", systemImage: "shippingbox",
-                                   description: Text("This dieline needs classified cut, crease and glue lines for a supported four-panel straight-tuck carton."))
+            ContentUnavailableView("This box can’t be folded on screen", systemImage: "shippingbox",
+                                   description: Text("You can still save the flat design. Folding currently supports four-panel straight-tuck boxes with marked cut, fold, and glue lines."))
                 .frame(minHeight: 320)
         }
     }

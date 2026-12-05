@@ -1,8 +1,10 @@
+import AppKit
 import SwiftUI
 
 struct ContentView: View {
     @ObservedObject var document: VectorDocument
     @StateObject private var session: EditorSession
+    @State private var dismissedQuickStart = false
     init(document: VectorDocument) {
         self.document = document
         _session = StateObject(wrappedValue: EditorSession(document: document))
@@ -33,7 +35,22 @@ struct ContentView: View {
                 VectorCanvas(session: session, document: document)
                     .accessibilityLabel("Vector artboard")
                 Divider()
-                InspectorView(session: session, document: document).frame(width: 272)
+                VStack(spacing: 0) {
+                    if document.project.shapes.isEmpty, document.project.nadeau == nil, !dismissedQuickStart {
+                        EmptyCanvasActions(
+                            draw: {
+                                session.selectTool(.pencil)
+                                dismissedQuickStart = true
+                            },
+                            openProject: { NSDocumentController.shared.openDocument(nil) },
+                            generate: { session.showGeneration = true },
+                            makeBox: { session.showNadeau = true },
+                            dismiss: { dismissedQuickStart = true }
+                        )
+                        Divider()
+                    }
+                    InspectorView(session: session, document: document)
+                }.frame(width: 272)
             }
             Divider()
             HStack(spacing: 12) {
@@ -64,8 +81,8 @@ struct ContentView: View {
                 Label("Magdobe Illustrator", systemImage: "point.3.connected.trianglepath.dotted").font(.headline)
             }
             ToolbarItemGroup {
-                Button { session.showNadeau = true } label: { Label("NADEAU", systemImage: "shippingbox") }
-                    .help("Open the NADEAU packaging studio")
+                Button { session.showNadeau = true } label: { Label("Nadeaumatic", systemImage: "shippingbox") }
+                    .help("Make a packaging box in Nadeaumatic")
                 Button { session.showGeneration = true } label: { Label("Draw with AI", systemImage: "sparkles") }.help("Describe artwork and generate editable vectors with your selected provider (⇧⌘G)")
                 Divider()
                 Button { session.undo() } label: { Image(systemName: "arrow.uturn.backward") }.disabled(!session.canUndo).help("Undo (⌘Z)")
@@ -76,10 +93,12 @@ struct ContentView: View {
                 Button { session.saveProject() } label: { Label("Save Project", systemImage: "square.and.arrow.down").labelStyle(.titleAndIcon) }
                     .disabled(session.savingProject)
                     .help("Save this editable Magdobe project (⌘S). Reopen it to keep editing objects and layers.")
+                Button { session.showProductionSetup = true } label: { Label("Print", systemImage: "printer") }
+                    .help("Check the artwork and save a print PDF")
                 Menu {
                     ForEach(ExportFormat.allCases, id: \.self) { format in Button("Export \(format.rawValue.uppercased())…") { session.export(format) } }
                     Divider()
-                    Button("Production SVG / CMYK / PDF/X…") { session.showProductionSetup = true }
+                    Button("Check and save a print PDF…") { session.showProductionSetup = true }
                 } label: { Label("Export", systemImage: "square.and.arrow.up").labelStyle(.titleAndIcon) }.help("Export artwork as SVG, PDF or PNG, or prepare a printer-profile production PDF")
             }
         }

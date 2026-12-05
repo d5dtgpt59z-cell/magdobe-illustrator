@@ -3,10 +3,12 @@ import SwiftUI
 struct ProductionSetupView: View {
     @ObservedObject var session: EditorSession
     let project: VectorProject
+    private let hasPackagingImages: Bool
     @State private var spec: ProductionSpec
     @State private var iccProfile: Data?
     @State private var importingICC = false
     @State private var inches = false
+    @State private var showPrinterDetails = false
     @State private var profiles = ProductionProfiles.load()
     @State private var message: String?
     @State private var messageIsError = false
@@ -15,84 +17,71 @@ struct ProductionSetupView: View {
 
     init(session: EditorSession, project: VectorProject) {
         self.session = session; self.project = project
+        if project.nadeau != nil {
+            let hierarchy = project.hierarchyIndex
+            hasPackagingImages = project.shapes.contains { shape in
+                let role = hierarchy.productionRoles[shape.id]
+                return shape.kind == .image && !hierarchy.hidden.contains(shape.id)
+                    && (role == nil || role == .artwork || role == .barcode)
+            }
+        } else {
+            hasPackagingImages = false
+        }
         _spec = State(initialValue: project.production ?? ProductionSpec())
         _iccProfile = State(initialValue: project.productionICCProfile)
     }
     private var valid: Bool { (try? spec.validated()) != nil }
-    private var canDeliver: Bool { valid && (project.nadeau == nil || (try? spec.layout(for: project)) != nil) }
     private var controlsBusy: Bool { workflow.busy || workflow.choosingDestination || importingICC }
-    private var validPDF: Bool {
-        guard canDeliver, let settings = spec.pdf, (try? settings.validated(requireProfile: true)) != nil,
+    private var pdfConfigured: Bool {
+        guard let settings = spec.pdf, (try? settings.validated(requireProfile: true)) != nil,
               let iccProfile else { return false }
         return !iccProfile.isEmpty && iccProfile.count <= ProductionICCProfile.maximumBytes
+    }
+    private var imagePDFConfigured: Bool {
+        spec.colorPolicy == .cmyk && spec.pdf?.target == .cmykPDF && pdfConfigured
+    }
+    private var deliveryIssue: String? {
+        do {
+            if project.nadeau != nil { _ = try spec.layout(for: project) }
+            else { _ = try spec.validated() }
+            return nil
+        } catch { return error.localizedDescription }
     }
     private var unit: String { inches ? "in" : "mm" }
     private func length(_ key: WritableKeyPath<ProductionSpec, Double>) -> Binding<Double> {
         Binding(get: { spec[keyPath: key] / (inches ? 25.4 : 1) }, set: { spec[keyPath: key] = $0 * (inches ? 25.4 : 1) })
     }
     var body: some View {
+        let issue = deliveryIssue
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Label("Production Setup", systemImage: "ruler").font(.title2.bold())
-                Spacer()
-                Text("\(project.shapes.count.formatted()) editable objects").foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 5) {
+                Label("Print Workspace", systemImage: "printer").font(.title2.bold())
+                Text(hasPackagingImages
+                     ? "Check the artwork at print size and save the printer settings for your box."
+                     : "Check the artwork at print size, then save a PDF using your printer’s color profile.")
+                    .foregroundStyle(.secondary)
             }
-            Text("Enter your printer’s actual requirements. Keep your editable artwork and create a separate, physically sized delivery copy.")
-                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Divider()
             ScrollView {
                 HStack(alignment: .top, spacing: 20) {
                     VStack(alignment: .leading, spacing: 16) {
-                        jobFields
                         dimensionFields
-                        requirementFields
-                        profileFields
                         ProductionPDFSettingsView(settings: $spec.pdf, profileData: $iccProfile, importing: $importingICC)
                             .disabled(controlsBusy)
-                        ProductionAssistantView(spec: Binding(get: { spec }, set: { spec = preservingDieline($0) })).disabled(controlsBusy)
+                        if hasPackagingImages { packagingImagePDF }
+                        printerDetails
                     }.frame(maxWidth: .infinity)
                     VStack(alignment: .leading, spacing: 14) {
+                        operationResults
                         ProductionPreviewView(project: project, spec: spec)
-                        Text(project.nadeau != nil ? "The reviewed dieline is placed at its imported scale." : spec.placement == .fitTrim ? "Fit within trim: preserves the whole artboard and may leave unprinted margins. Bleed is not invented." : "Fill through bleed: uniformly scales and centers the artboard; parts outside the bleed rectangle are cropped in this delivery copy.")
-                            .font(.caption).foregroundStyle(.secondary)
-                        Label("Editable SVG · separate production PDF", systemImage: "info.circle").font(.caption)
-                        Text("Production SVG stays RGB. Production PDF uses the imported printer profile and supported finalizer checks. Roles alone do not create spot-ink plates; supplier proof approval remains separate.")
-                            .font(.caption).foregroundStyle(.secondary)
-                        if workflow.busy {
-                            ProgressView()
-                            Text(workflow.stage).font(.callout)
-                            Text("\(workflow.completed.formatted()) / \(workflow.total.formatted()) objects prepared").font(.caption).foregroundStyle(.secondary)
-                        }
-                        if let error = workflow.error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
-                        if let url = workflow.savedURL {
-                            Label("Saved \(url.lastPathComponent)", systemImage: "checkmark.circle").foregroundStyle(.green)
-                            Button("Show in Finder") { workflow.reveal(url) }.help("Reveal the production artwork you exported")
-                        }
-                        if let result = workflow.result { ProductionReportSummary(result: result, open: workflow.openReport) }
-                        if let result = workflow.pdfResult { ProductionPDFReportSummary(result: result, open: workflow.openPDFReport) }
-                        if let directory = workflow.pdfArtifacts {
-                            Button("Show PDF Artifacts") { workflow.reveal(directory) }.help("Reveal the retained RGB draft, ICC copy, job, object manifest and validation output")
-                        }
-                    }.frame(width: 300)
+                        if issue == nil { Text(placementDescription).font(.caption).foregroundStyle(.secondary) }
+                    }.frame(width: 310)
                 }.padding(.trailing, 8)
             }
             if let message { Text(message).font(.caption).foregroundStyle(messageIsError ? .red : .secondary).textSelection(.enabled) }
-            if !valid { Text((try? spec.validated()) == nil ? validationMessage : "").font(.caption).foregroundStyle(.red) }
+            if let issue { Label(issue, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(.red) }
             Divider()
-            HStack {
-                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).disabled(controlsBusy)
-                Spacer()
-                if workflow.busy { Button("Cancel") { workflow.cancel() }.help("Cancel this copy's export or local check") }
-                else {
-                    Button("Save Setup") { saveSetup() }.disabled(!valid || controlsBusy).help("Store these requirements and the active ICC profile in the editable project, with undo support")
-                    Menu("Export") {
-                        Button("Production SVG…") { workflow.export(project: project, spec: spec) }.disabled(!canDeliver)
-                        Button("Production PDF…") { if let iccProfile { workflow.exportPDF(project: project, spec: spec, icc: iccProfile) } }.disabled(!validPDF)
-                    }.disabled(controlsBusy).help("Export a physically sized editable SVG or a finalized production PDF")
-                    Button("Check Locally") { workflow.check(project: project, spec: spec) }.buttonStyle(.borderedProminent).disabled(!canDeliver || controlsBusy)
-                        .help("Check a snapshot with bundled PressCheck. No artwork or provider key is uploaded.")
-                }
-            }
+            actions(canDeliver: issue == nil)
         }.padding(24).frame(width: 900, height: 790)
             .background(PaperTexture.surface).preferredColorScheme(.light).tint(PaperTexture.accent)
             .interactiveDismissDisabled(controlsBusy)
@@ -104,8 +93,103 @@ struct ProductionSetupView: View {
             }
             .onDisappear { workflow.cancel() }
     }
-    private var validationMessage: String {
-        do { _ = try spec.validated(); return "" } catch { return error.localizedDescription }
+    private var placementDescription: String {
+        if project.nadeau != nil { return "The dieline stays at its imported scale." }
+        if spec.placement == .fitTrim { return "Fit within trim keeps the entire artboard visible. Review any unprinted margins." }
+        return "Fill through bleed scales and centers the artboard. Artwork outside the bleed edge is cropped in the print copy."
+    }
+    private var printerDetails: some View {
+        DisclosureGroup(isExpanded: $showPrinterDetails) {
+            VStack(alignment: .leading, spacing: 14) {
+                jobFields
+                requirementFields
+                profileFields
+                ProductionAssistantView(spec: Binding(get: { spec }, set: { spec = preservingDieline($0) }))
+            }.padding(.top, 10)
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Printer Details").font(.headline)
+                Text(spec.supplierConfirmed ? "Requirements confirmed by supplier" : "Requirements awaiting supplier confirmation")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }.disabled(controlsBusy)
+    }
+    private var packagingImagePDF: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            if spec.colorPolicy != .cmyk || spec.pdf?.target == .pdfx4 {
+                Button("Use CMYK PDF for this box") {
+                    spec.colorPolicy = .cmyk
+                    if spec.pdf?.target == .pdfx4 { spec.pdf?.target = .cmykPDF }
+                }.help("Set the color requirement and PDF format for a box with placed images")
+            }
+            Text("Save Printer Setup with the printer profile, condition ID and CMYK PDF selected.")
+                .font(.caption).foregroundStyle(.secondary)
+            Text("Open Nadeaumatic → Save → Save print PDF with images…")
+                .font(.callout.weight(.medium))
+        }.disabled(controlsBusy)
+    }
+    @ViewBuilder private var operationResults: some View {
+        if workflow.busy {
+            ProgressView()
+            Text(workflow.stage).font(.callout)
+            Text("\(workflow.completed.formatted()) / \(workflow.total.formatted()) objects prepared")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        if let error = workflow.error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
+        if let url = workflow.savedURL {
+            Label("Saved \(url.lastPathComponent)", systemImage: "checkmark.circle").foregroundStyle(.green)
+            Button("Show in Finder") { workflow.reveal(url) }
+        }
+        if let result = workflow.result { ProductionReportSummary(result: result, open: workflow.openReport) }
+        if let result = workflow.pdfResult { ProductionPDFReportSummary(result: result, open: workflow.openPDFReport) }
+        if let directory = workflow.pdfArtifacts {
+            DisclosureGroup("PDF Working Files") {
+                Button("Show in Finder") { workflow.reveal(directory) }
+                    .help("Reveal the draft, color profile copy, job and validation output")
+            }.font(.caption)
+        }
+    }
+    private func actions(canDeliver: Bool) -> some View {
+        let canSavePDF = canDeliver && pdfConfigured
+        let emphasizeSave = canSavePDF && workflow.result.map { $0.report.status != "fail" } == true
+        return HStack(spacing: 10) {
+            Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).disabled(controlsBusy)
+            Spacer()
+            if workflow.busy {
+                Button("Cancel") { workflow.cancel() }
+            } else {
+                Menu("More") {
+                    if !hasPackagingImages {
+                        Button("Save Setup") { saveSetup() }.disabled(!valid)
+                    }
+                    Button("Save Editable Print SVG…") { workflow.export(project: project, spec: spec) }.disabled(!canDeliver)
+                }.disabled(controlsBusy)
+                if hasPackagingImages {
+                    checkButton(canDeliver: canDeliver).buttonStyle(.bordered)
+                    Button("Save Printer Setup") { saveSetup() }.buttonStyle(.borderedProminent)
+                        .disabled(!valid || controlsBusy)
+                        .help("Store the printer settings in this carton project")
+                } else if emphasizeSave {
+                    checkButton(canDeliver: canDeliver).buttonStyle(.bordered)
+                    savePDFButton(enabled: canSavePDF).buttonStyle(.borderedProminent)
+                } else {
+                    checkButton(canDeliver: canDeliver).buttonStyle(.borderedProminent)
+                    savePDFButton(enabled: canSavePDF).buttonStyle(.bordered)
+                }
+            }
+        }
+    }
+    private func checkButton(canDeliver: Bool) -> some View {
+        Button("Check File") { workflow.check(project: project, spec: spec) }
+            .disabled(!canDeliver || controlsBusy)
+            .help("Check the artwork and its production requirements locally with PressCheck")
+    }
+    private func savePDFButton(enabled: Bool) -> some View {
+        Button("Save Print PDF…") {
+            if let iccProfile { workflow.exportPDF(project: project, spec: spec, icc: iccProfile) }
+        }
+        .disabled(!enabled || controlsBusy)
+        .help(pdfConfigured ? "Apply the printer profile and check the PDF before saving" : "Choose a printer profile and enter its condition ID first")
     }
     private var jobFields: some View {
         GroupBox("Job") {
@@ -115,7 +199,7 @@ struct ProductionSetupView: View {
                     Text("Trading card").tag(ProductionSpec.Workflow.tradingCard)
                     Text("Packaging").tag(ProductionSpec.Workflow.packaging)
                 }.disabled(project.nadeau != nil).help("Choose the rule context; structural packaging still requires an approved dieline")
-                Text("Defaults are an unconfirmed example, not supplier specifications.").font(.caption).foregroundStyle(.secondary)
+                Text("Confirm the default dimensions and limits with your supplier.").font(.caption).foregroundStyle(.secondary)
             }.padding(8)
         }.disabled(controlsBusy)
     }
@@ -147,7 +231,7 @@ struct ProductionSetupView: View {
                     Text("Review RGB / not confirmed").tag(ProductionSpec.ColorPolicy.reviewRGB)
                     Text("RGB accepted").tag(ProductionSpec.ColorPolicy.rgb)
                     Text("CMYK required").tag(ProductionSpec.ColorPolicy.cmyk)
-                }.help("This records a requirement; it does not perform color conversion")
+                }.help("Use the color requirement in your supplier’s specifications")
                 ProductionOptionalNumber(label: "Minimum text (pt)", value: $spec.minTextPT)
                 ProductionOptionalNumber(label: "Minimum stroke (mm)", value: $spec.minStrokeMM)
                 ProductionOptionalNumber(label: "Minimum raster PPI", value: $spec.minRasterPPI)
@@ -191,7 +275,15 @@ struct ProductionSetupView: View {
         Binding(get: { spec[keyPath: key] ?? "" }, set: { spec[keyPath: key] = $0.isEmpty ? nil : $0 })
     }
     private func saveSetup() {
-        do { try session.applyProductionSpec(spec, iccProfile: iccProfile); message = "Production setup saved in this editable project. Save the project to keep it on disk."; messageIsError = false }
+        do {
+            try session.applyProductionSpec(spec, iccProfile: iccProfile)
+            if hasPackagingImages && imagePDFConfigured {
+                message = "Printer setup saved. Open Nadeaumatic → Save → Save print PDF with images…"
+            } else {
+                message = "Production setup saved in this editable project. Save the project to keep it on disk."
+            }
+            messageIsError = false
+        }
         catch { message = error.localizedDescription; messageIsError = true }
     }
     private func saveProfile() {
@@ -233,13 +325,10 @@ private struct ProductionPDFReportSummary: View {
     let open: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Divider()
-            Text(result.passed ? "PDF · supported checks passed" : "PDF · validation failed").font(.headline)
-            Text("This is a report for the generated PDF, not manufacturing approval or independent full ISO certification.").font(.caption).foregroundStyle(.secondary)
-            ForEach(Array(result.report.findings.prefix(50).enumerated()), id: \.offset) { _, finding in
-                Text("\(finding.status.uppercased()) · \(finding.message)").font(.caption).textSelection(.enabled)
-            }
-            ForEach(result.report.limitations, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
+            Label(result.passed ? "Print PDF Checks Passed" : "Print PDF Needs Changes",
+                  systemImage: result.passed ? "checkmark.circle" : "exclamationmark.circle")
+                .font(.headline)
+            ProductionFindings(findings: result.report.findings, limitations: result.report.limitations)
             if result.reportURL != nil { Button("Open PDF Report") { open() } }
         }
     }
@@ -295,21 +384,71 @@ private struct ProductionOptionalNumber: View {
 struct ProductionReportSummary: View {
     let result: ProductionCheckResult
     let open: () -> Void
+    private var headline: String {
+        switch result.report.status {
+        case "pass_supported_checks": "File Checks Passed"
+        case "fail": "File Needs Changes"
+        case "incomplete": "File Check Needs More Information"
+        case "review": "File Needs Review"
+        default: "File Check Results"
+        }
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Divider()
-            Text("Local check · \(result.report.status.replacingOccurrences(of: "_", with: " "))").font(.headline)
-            ForEach(Array(result.report.findings.prefix(50).enumerated()), id: \.offset) { _, finding in
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("\(finding.status.uppercased()) · \(finding.ruleID)").font(.caption.bold())
-                    Text(finding.message).font(.caption).textSelection(.enabled)
+            Label(headline, systemImage: result.report.status == "pass_supported_checks" ? "checkmark.circle" : "exclamationmark.circle")
+                .font(.headline)
+            ProductionFindings(findings: result.report.findings, limitations: result.report.limitations)
+            if result.reportURL != nil { Button("Open Full Report") { open() } }
+        }
+    }
+}
+
+private struct ProductionFindings: View {
+    let findings: [ProductionPreflightReport.Finding]
+    let limitations: [String]
+
+    var body: some View {
+        let ordered = findings.enumerated().sorted { a, b in
+            (priority(a.element.status), a.offset) < (priority(b.element.status), b.offset)
+        }
+        let keyFindings = ordered.filter { priority($0.element.status) < 4 }
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(keyFindings.prefix(5)), id: \.offset) { finding in
+                Text(finding.element.message)
+                    .font(.caption).textSelection(.enabled)
+                    .foregroundStyle(finding.element.status == "fail" ? .red : .primary)
+            }
+            if !findings.isEmpty || !limitations.isEmpty {
+                DisclosureGroup("Findings and Limits") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(Array(ordered.prefix(50)), id: \.offset) { finding in
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(finding.element.status.replacingOccurrences(of: "_", with: " ").capitalized)
+                                    .font(.caption.bold())
+                                Text(finding.element.ruleID).font(.caption2.monospaced()).foregroundStyle(.secondary)
+                                Text(finding.element.message).font(.caption).textSelection(.enabled)
+                            }
+                        }
+                        if findings.count > 50 {
+                            Text("Open the full report to see all \(findings.count.formatted()) findings.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        ForEach(Array(limitations.enumerated()), id: \.offset) { _, limit in
+                            Text(limit).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }.padding(.top, 8)
                 }
             }
-            if result.report.findings.count > 50 {
-                Text("Showing the first 50 of \(result.report.findings.count.formatted()) findings. Open the full report for all results.").font(.caption).foregroundStyle(.secondary)
-            }
-            ForEach(result.report.limitations, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
-            if result.reportURL != nil { Button("Open Full Report") { open() }.help("Open the bundled local report in your browser") }
+        }
+    }
+
+    private func priority(_ status: String) -> Int {
+        switch status {
+        case "fail": 0
+        case "requires_spec": 1
+        case "review", "warn": 2
+        case "unsupported": 3
+        default: 4
         }
     }
 }

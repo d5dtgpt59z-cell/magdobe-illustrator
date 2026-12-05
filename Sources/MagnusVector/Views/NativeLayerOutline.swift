@@ -142,9 +142,9 @@ struct NativeLayerOutline: NSViewRepresentable {
             cell.eye.isEnabled = !row.protected && !row.variant
             if row.protected {
                 cell.lock.toolTip = "Protected packaging layer"
-                cell.eye.toolTip = "Visibility is managed by NADEAU"
+                cell.eye.toolTip = "Visibility is managed by Nadeaumatic"
             } else if row.variant {
-                cell.eye.toolTip = "Select the active design in NADEAU"
+                cell.eye.toolTip = "Select the active design in Nadeaumatic"
             }
             cell.lock.setAccessibilityLabel(cell.lock.toolTip); cell.eye.setAccessibilityLabel(cell.eye.toolTip)
             cell.toolTip = row.kind == .group ? "Double-click to edit inside \(row.name). Drag to a layer or group to move it." : "Select \(row.name). Rename in Properties. Drag to a layer or group to move it."

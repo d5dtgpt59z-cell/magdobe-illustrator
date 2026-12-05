@@ -299,9 +299,37 @@ enum NadeauArtworkPlacement: String, CaseIterable, Identifiable {
 }
 
 extension EditorSession {
-    func placeNadeauArtwork(_ source: VectorProject, name: String, placement: NadeauArtworkPlacement = .frontFace) throws {
+    func startNadeauDrawing() throws {
+        var project = document.project
+        let id = try addEmptyNadeauDesign("My design", to: &project)
+        try setNadeauProject(project, action: "Start Box Drawing")
+        activeLayerID = id
+        expandedNodes.insert(id)
+    }
+
+    private func addEmptyNadeauDesign(_ name: String, to project: inout VectorProject) throws -> UUID {
+        guard var job = project.nadeau, job.variants.isEmpty else { throw NadeauError.invalidProject }
+        let plan = NadeauPlan(name: name, palette: ["#FFFFFF", "#111111", "#4765A3"], layout: "centered",
+                              motif: "none", typography: "sans", imagePrompt: "", rationale: "")
+        let layer = VectorNode(kind: .layer, name: name, productionRole: .artwork)
+        job.variants.append(NadeauVariant(id: layer.id, name: name, sku: "", title: "", plan: plan))
+        job.selected = layer.id
+        project.nadeau = job
+        project.updateHierarchy { roots in
+            let insertion = roots.firstIndex { $0.id == job.copyLayer } ?? roots.endIndex
+            roots.insert(layer, at: insertion)
+        }
+        return layer.id
+    }
+
+    func placeNadeauArtwork(_ source: VectorProject, name: String, placement: NadeauArtworkPlacement = .frontFace,
+                            startDesign: Bool = false) throws {
         var target = document.project
-        guard let job = target.nadeau, let active = job.selected else { throw NadeauError.noDesign }
+        guard let job = target.nadeau else { throw NadeauError.noDesign }
+        let active: UUID
+        if let selected = job.selected { active = selected }
+        else if startDesign { active = try addEmptyNadeauDesign(name, to: &target) }
+        else { throw NadeauError.noDesign }
         guard !target.hierarchyIndex.locked.contains(active) else {
             throw NadeauError.message("Unlock the active design before importing Magdobe artwork.")
         }

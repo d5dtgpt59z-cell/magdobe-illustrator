@@ -3,7 +3,18 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct NadeauView: View {
-    enum Tab: String, CaseIterable { case dieline = "Dieline", designs = "Designs", fold = "Fold", production = "Production" }
+    enum Tab: String, CaseIterable {
+        case dieline = "Box", designs = "Art", fold = "Fold", production = "Save"
+
+        var icon: String {
+            switch self {
+            case .dieline: "shippingbox"
+            case .designs: "paintbrush.pointed"
+            case .fold: "cube"
+            case .production: "arrow.down.document"
+            }
+        }
+    }
 
     @ObservedObject var session: EditorSession
     @ObservedObject var document: VectorDocument
@@ -38,6 +49,8 @@ struct NadeauView: View {
     @State private var expectedCodes = ""
     @State private var check: NadeauCheckResult?
     @State private var pressCheck: ProductionCheckResult?
+    @State private var showCheckDetails = false
+    @State private var makingWithAI = false
 
     init(session: EditorSession) {
         self.session = session
@@ -53,15 +66,15 @@ struct NadeauView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: 14) {
-                Image(systemName: "shippingbox").font(.system(size: 23, weight: .medium)).foregroundStyle(.tint)
+                Image(systemName: "shippingbox.fill").font(.system(size: 23, weight: .medium)).foregroundStyle(.tint)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("NADEAU").font(.title2.weight(.bold)).tracking(2)
-                    Text(job.flatMap { $0.family.isEmpty ? nil : $0.family } ?? "Packaging Studio").foregroundStyle(.secondary)
+                    Text("Nadeaumatic").font(.title2.weight(.bold))
+                    Text(job.flatMap { $0.family.isEmpty ? nil : $0.family } ?? "Make a box").foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
                 Spacer()
-                Picker("Workspace", selection: $tab) {
-                    ForEach(Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 342).disabled(job == nil || worker.busy)
+                if job != nil { steps.disabled(worker.busy) }
             }.padding(.horizontal, 22).padding(.vertical, 15)
             Divider()
             Group {
@@ -69,21 +82,22 @@ struct NadeauView: View {
                     switch tab {
                     case .dieline: dieline(job)
                     case .designs: designs(job)
-                    case .fold: NadeauFoldView(project: project)
+                    case .fold: folded
                     case .production: production(job)
                     }
                 } else { importView }
             }.frame(maxWidth: .infinity, maxHeight: .infinity).disabled(worker.busy)
             Divider()
-            HStack(spacing: 10) {
+            HStack(spacing: 14) {
+                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction).disabled(worker.busy)
                 if worker.busy { ProgressView().controlSize(.small) }
                 Text(worker.error ?? worker.status)
                     .foregroundStyle(worker.error == nil ? Color.secondary : Color.red)
                     .textSelection(.enabled)
                 Spacer()
-                if worker.busy { Button("Cancel Operation", action: worker.cancel) }
-                else { Button("Done") { dismiss() }.keyboardShortcut(.cancelAction) }
-            }.padding(14)
+                if worker.busy { Button("Cancel", action: worker.cancel) }
+                else if let job { nextAction(job) }
+            }.padding(.horizontal, 22).frame(minHeight: 60)
         }
         .frame(width: 1030, height: 720)
         .background(PaperTexture.surface).tint(PaperTexture.accent)
@@ -94,20 +108,86 @@ struct NadeauView: View {
         .sheet(isPresented: $showingSKU, content: skuEditor)
     }
 
+    private var steps: some View {
+        HStack(spacing: 6) {
+            ForEach(Array(Tab.allCases.enumerated()), id: \.element) { index, step in
+                Button { tab = step } label: {
+                    Label("\(index + 1)  \(step.rawValue)", systemImage: step.icon)
+                        .font(.callout.weight(tab == step ? .semibold : .medium))
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(tab == step ? PaperTexture.accent.opacity(0.18) : .clear, in: Capsule())
+                        .contentShape(Capsule())
+                }.buttonStyle(.plain)
+                    .accessibilityAddTraits(tab == step ? .isSelected : [])
+            }
+        }.accessibilityElement(children: .contain).accessibilityLabel("Box making steps")
+    }
+
+    @ViewBuilder private func nextAction(_ job: NadeauJob) -> some View {
+        switch tab {
+        case .dieline:
+            if job.reviewed {
+                nextButton("Add artwork", icon: "arrow.right") { tab = .designs }
+            } else if let unresolved = nextUnresolvedPath(job) {
+                nextButton("Review an unmarked line", icon: "scope") { selectedPath = unresolved }
+            } else {
+                nextButton("Confirm box and continue", icon: "checkmark") {
+                    confirmStructure(true)
+                    if worker.error == nil { tab = .designs }
+                }.disabled(!job.classifications.values.contains(.cut))
+            }
+        case .designs:
+            if selected != nil { nextButton("See it folded", icon: "cube") { tab = .fold } }
+        case .fold:
+            if selected == nil {
+                nextButton("Add artwork", icon: "paintbrush.pointed") { tab = .designs }
+            } else {
+                nextButton("Save or print", icon: "arrow.right") { tab = .production }
+            }
+        case .production:
+            nextButton("Save project…", icon: "arrow.down.document") { dismiss(); session.saveProject() }
+        }
+    }
+
+    private func nextButton(_ text: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Label(text, systemImage: icon) }
+            .buttonStyle(.borderedProminent).controlSize(.large)
+    }
+
     private var importView: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Label("Import a dieline", systemImage: "doc.badge.plus").font(.title.bold())
-            Text("Choose an SVG, PDF, or Illustrator file saved with a PDF rendition. The original is embedded in the editable project and imported paths are locked.")
-                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Stepper("PDF / AI page \(page)", value: $page, in: 1...500)
-                Button("Choose Dieline…", action: importDieline).buttonStyle(.borderedProminent)
-                    .disabled(!project.shapes.isEmpty)
-            }
+        VStack(spacing: 18) {
+            Image(systemName: "shippingbox.and.arrow.backward.fill")
+                .font(.system(size: 54, weight: .medium)).foregroundStyle(.tint)
+                .frame(width: 118, height: 118)
+                .background(PaperTexture.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 34))
+                .accessibilityHidden(true)
+            Text("Let’s make a box").font(.system(size: 38, weight: .bold))
             if !project.shapes.isEmpty {
-                Text("Open a new Magdobe document to start a packaging project.").foregroundStyle(.secondary)
+                Text("Start in a new drawing to keep the artwork in this one.")
+                    .font(.title3).foregroundStyle(.secondary)
+                nextButton("New drawing", icon: "plus") {
+                    dismiss()
+                    NSDocumentController.shared.newDocument(nil)
+                }
+            } else {
+                Text("Add a flat box template or explore a sample.")
+                    .font(.title3).foregroundStyle(.secondary)
+                HStack(spacing: 12) {
+                    nextButton("Open a box template…", icon: "folder", action: importDieline)
+                    Button { loadSample() } label: { Label("Try a sample box", systemImage: "cube") }
+                        .buttonStyle(.bordered).controlSize(.large)
+                }.padding(.top, 5)
+                Text("SVG, PDF, or PDF-compatible Illustrator files")
+                    .font(.callout).foregroundStyle(.secondary)
+                DisclosureGroup("Open a different page") {
+                    Stepper("PDF / AI page \(page)", value: $page, in: 1...500).padding(.top, 4)
+                }.frame(width: 210)
             }
-        }.frame(width: 470).padding(30)
+        }.padding(30)
+    }
+
+    private func nextUnresolvedPath(_ job: NadeauJob) -> UUID? {
+        project.shapes.first { job.classifications[$0.id] == .unclassified }?.id
     }
 
     private func dieline(_ job: NadeauJob) -> some View {
@@ -116,9 +196,9 @@ struct NadeauView: View {
                 HStack {
                     Text(job.sourceName).font(.headline).lineLimit(1)
                     Spacer()
-                    Button("Save Original…") { saveOriginal(job) }
+                    Button("Save original…") { saveOriginal(job) }
                 }
-                NadeauFlatPreview(project: project, highlight: selectedPath)
+                NadeauFlatPreview(project: project.nadeauSnapshot(for: nil, guides: true), highlight: selectedPath)
                     .frame(maxHeight: .infinity)
                 Text("Page \(job.pageIndex + 1) of \(job.pageCount)  ·  \(job.explicitUnits ? "Physical units" : "SVG pixel scale")")
                     .font(.caption).foregroundStyle(.secondary)
@@ -126,14 +206,13 @@ struct NadeauView: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("Structural review").font(.headline)
+                    Text("Check the box template").font(.title2.bold())
+                    Text("Match the size and line colors below to your original box template.")
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Text("\((job.trim.width / pt).formatted(.number.precision(.fractionLength(2)))) × \((job.trim.height / pt).formatted(.number.precision(.fractionLength(2)))) mm trim")
                         .font(.title3.monospacedDigit())
                     Text(job.explicitTrim ? "Trim box from the source." : "Trim inferred from a named cut outline or the artboard. Confirm against the supplier's dimensions.")
                         .font(.caption).foregroundStyle(.secondary)
-                    if !job.explicitTrim, job.variants.isEmpty, job.classifications.values.contains(.cut) {
-                        Button("Use Cut Bounds as Trim") { apply { try session.setDielineTrimToCutBounds() } }
-                    }
                     if let spec = project.production {
                         Text("Bleed setting \(spec.bleedMM.formatted(.number.precision(.fractionLength(2)))) mm")
                             .font(.caption).foregroundStyle(.secondary)
@@ -148,9 +227,14 @@ struct NadeauView: View {
                         }
                     }
                     let paths = project.shapes.filter { job.classifications[$0.id] != nil }
+                    let unmarked = paths.filter { job.classifications[$0.id] == .unclassified }.count
+                    if unmarked > 0 {
+                        Label("\(unmarked) lines need a label", systemImage: "exclamationmark.circle")
+                            .font(.callout.weight(.semibold))
+                    }
                     if !paths.isEmpty {
-                        Picker("Path", selection: $selectedPath) {
-                            Text("Select a path…").tag(UUID?.none)
+                        Picker("Line", selection: $selectedPath) {
+                            Text("Choose a line…").tag(UUID?.none)
                             ForEach(paths) { path in
                                 Text(path.name).lineLimit(1).tag(Optional(path.id))
                             }
@@ -158,76 +242,116 @@ struct NadeauView: View {
                             if next == nil { session.selection = [] }
                         }
                         if let id = selectedPath, let role = job.classifications[id] {
-                            Picker("Role", selection: Binding(get: { role }, set: { value in
+                            Picker("This line is for", selection: Binding(get: { role }, set: { value in
                                 apply { try session.classifyNadeau(id, as: value) }
+                                if worker.error == nil, role == .unclassified, let updated = self.job {
+                                    selectedPath = nextUnresolvedPath(updated)
+                                }
                             })) {
                                 ForEach(NadeauRole.allCases) { Text($0.label).tag($0) }
                             }
                         }
                     }
-                    if !job.warnings.isEmpty {
-                        DisclosureGroup("Import notes") {
+                    if job.reviewed {
+                        Label("Box template checked", systemImage: "checkmark.circle.fill").foregroundStyle(.tint)
+                        Button("Review again") { confirmStructure(false); selectedPath = nextUnresolvedPath(job) }
+                    } else if unmarked == 0 && !job.classifications.values.contains(.cut) {
+                        Label("Label the outside edge Cut to continue.", systemImage: "scissors")
+                            .font(.callout).foregroundStyle(.secondary)
+                    } else if unmarked == 0 {
+                        Text("Confirm below once you’ve checked the size and the marked lines. Your printer confirms the stock and tooling separately.")
+                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    DisclosureGroup("Box details") {
+                        VStack(alignment: .leading, spacing: 9) {
+                            if !job.explicitTrim, job.variants.isEmpty, job.classifications.values.contains(.cut) {
+                                Button("Use cut bounds as trim") { apply { try session.setDielineTrimToCutBounds() } }
+                            }
+                            if let map = NadeauFoldMap.infer(in: project), job.variants.isEmpty {
+                                Picker("Design face", selection: Binding(get: {
+                                    map.faces.firstIndex { $0 == job.frontPanel?.frame } ?? -1
+                                }, set: { chosen in
+                                    apply {
+                                        var draft = project
+                                        draft.nadeau?.frontPanel = map.faces.indices.contains(chosen) ? NadeauRect(map.faces[chosen]) : nil
+                                        try session.setNadeauProject(draft, action: "Choose Design Face")
+                                    }
+                                })) {
+                                    Text("Entire trim").tag(-1)
+                                    ForEach(Array(map.faces.enumerated()), id: \.offset) { Text("Face \($0.offset + 1)").tag($0.offset) }
+                                }
+                            }
                             ForEach(Array(job.warnings.enumerated()), id: \.offset) { entry in
-                                Text(entry.element).font(.caption).foregroundStyle(.secondary).padding(.top, 4)
+                                Text(entry.element).font(.caption).foregroundStyle(.secondary)
                             }
-                        }
+                        }.padding(.top, 8)
                     }
-                    if let map = NadeauFoldMap.infer(in: project), job.variants.isEmpty {
-                        Picker("Design face", selection: Binding(get: {
-                            map.faces.firstIndex { $0 == job.frontPanel?.frame } ?? -1
-                        }, set: { chosen in
-                            apply {
-                                var draft = project
-                                draft.nadeau?.frontPanel = map.faces.indices.contains(chosen) ? NadeauRect(map.faces[chosen]) : nil
-                                try session.setNadeauProject(draft, action: "Choose Design Face")
-                            }
-                        })) {
-                            Text("Entire trim").tag(-1)
-                            ForEach(Array(map.faces.enumerated()), id: \.offset) { Text("Face \($0.offset + 1)").tag($0.offset) }
-                        }
-                    }
-                    Divider()
-                    Toggle("I checked roles, trim and scale against the source dieline",
-                           isOn: Binding(get: { job.reviewed }, set: confirmStructure))
-                        .disabled(job.classifications.values.contains(.unclassified) || !job.classifications.values.contains(.cut))
-                    Text("Assign every unresolved path a role. Mark annotations as Reference. Confirm the physical stock and tooling separately with your supplier.")
-                        .font(.caption).foregroundStyle(.secondary)
                 }.padding(18)
             }.frame(width: 352)
         }
     }
 
-    private func designs(_ job: NadeauJob) -> some View {
+    @ViewBuilder private func designs(_ job: NadeauJob) -> some View {
+        if job.variants.isEmpty && !makingWithAI {
+            VStack(spacing: 18) {
+                Image(systemName: "paintbrush.pointed.fill").font(.system(size: 50)).foregroundStyle(.tint)
+                    .accessibilityHidden(true)
+                Text("Put artwork on your box").font(.system(size: 34, weight: .bold))
+                HStack(spacing: 12) {
+                    nextButton("Make art with AI", icon: "sparkles") { makingWithAI = true }
+                    Menu {
+                        ForEach(NadeauArtworkPlacement.allCases) { placement in
+                            Button("\(placement.title)…") { importMagdobeArtwork(placement) }
+                        }
+                    } label: { Label("Use my Magdobe artwork", systemImage: "doc.badge.plus") }
+                    .controlSize(.large)
+                    Button { drawOnCanvas() } label: { Label("Draw on the box", systemImage: "pencil") }
+                        .buttonStyle(.bordered).controlSize(.large)
+                }
+            }.padding(26)
+        } else if job.variants.isEmpty {
+            HStack(spacing: 28) {
+                NadeauFlatPreview(project: project).frame(maxWidth: .infinity, maxHeight: 390)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 13) {
+                        Button("All artwork choices") { makingWithAI = false }
+                        Text("What should the box look like?").font(.title2.bold())
+                        briefFields(job)
+                    }.padding(.trailing, 4)
+                }.frame(width: 395, height: 415)
+            }.padding(24)
+        } else {
+            designVersions(job)
+        }
+    }
+
+    private func designVersions(_ job: NadeauJob) -> some View {
         HStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    if job.variants.isEmpty {
-                        Text("Design brief").font(.title2.bold())
-                        Text("Add the product name exactly as it should print. Briefs and references guide the look. Add approved packaging copy separately.")
-                            .font(.callout).foregroundStyle(.secondary)
-                    } else {
-                        HStack {
-                            Text("Compare designs").font(.title2.bold())
-                            Spacer()
-                            if job.frontPanel != nil { Toggle("Full dieline", isOn: $showFullBlank) }
-                            Button("Comparison PDF…", action: exportComparison).disabled(comparison.count < 2)
+                    HStack {
+                        Text("Choose a design").font(.title2.bold())
+                        Spacer()
+                        if job.frontPanel != nil { Toggle("Whole box", isOn: $showFullBlank) }
+                    }
+                    let cards = job.variants.filter { comparison.contains($0.id) }
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                        ForEach(cards.isEmpty ? job.variants : cards) { variant in designCard(variant) }
+                    }
+                    if let selected {
+                        Text("Ask for a change").font(.headline).padding(.top, 8)
+                        if selected.title.isEmpty {
+                            TextField("Exact name to print on the box", text: $title).textFieldStyle(.roundedBorder)
                         }
-                        let cards = job.variants.filter { comparison.contains($0.id) }
-                        if cards.isEmpty { Text("Choose designs from the list to compare.").foregroundStyle(.secondary) }
-                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                            ForEach(cards) { variant in designCard(variant) }
+                        ForEach(Array(selected.history.enumerated()), id: \.offset) { item in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(item.element.request).font(.callout.weight(.medium))
+                                Text(item.element.response).font(.callout).foregroundStyle(.secondary)
+                            }.padding(.vertical, 3)
                         }
-                        if let selected {
-                            Text("Revision conversation").font(.headline).padding(.top, 8)
-                            ForEach(Array(selected.history.enumerated()), id: \.offset) { item in
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(item.element.request).font(.callout.weight(.medium))
-                                    Text(item.element.response).font(.callout).foregroundStyle(.secondary)
-                                }.padding(.vertical, 3)
-                            }
-                            TextField("Describe a visual change…", text: $revision, axis: .vertical).lineLimit(2...4)
-                            Button("Create Revision", action: revise).disabled(revision.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        }
+                        TextField("Try ‘make the colors warmer’", text: $revision, axis: .vertical).lineLimit(2...4)
+                        Button("Make a new version", action: revise).disabled(revision.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                                                              || (selected.title.isEmpty && title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
                     }
                     if let pendingImage, let image = NSImage(data: pendingImage) {
                         Divider()
@@ -246,34 +370,43 @@ struct NadeauView: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    TextField("Product family", text: $family)
-                    TextField("Exact product name", text: $title)
-                    TextField("Initial SKU (optional)", text: $sku)
-                    TextField("Creative brief", text: $brief, axis: .vertical).lineLimit(3...7)
-                    HStack {
-                        Text("References").font(.headline)
-                        Spacer()
-                        Button("Add Image…", action: addReference).disabled(job.references.count >= 6)
+                    variantActions(job)
+                    DisclosureGroup("Make four more designs with AI") {
+                        briefFields(job).padding(.top, 8)
                     }
-                    ForEach(job.references) { item in
-                        HStack {
-                            Label(item.filename, systemImage: "photo").lineLimit(1)
-                            Spacer()
-                            Button { removeReference(item.id) } label: { Image(systemName: "minus.circle") }
-                                .buttonStyle(.plain).help("Remove reference")
-                        }.font(.caption)
-                    }
+                }.padding(18).textFieldStyle(.roundedBorder)
+            }.frame(width: 326)
+        }
+    }
+
+    private func briefFields(_ job: NadeauJob) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            TextField("Exact name to print on the box", text: $title)
+            TextField("Describe the look, like ‘bright blue with orange racing stripes’", text: $brief, axis: .vertical)
+                .lineLimit(3...5)
+            Button("Add reference images…", action: addReference).disabled(job.references.count >= 6)
+            ForEach(job.references) { item in
+                HStack {
+                    Label(item.filename, systemImage: "photo").lineLimit(1)
+                    Spacer()
+                    Button { removeReference(item.id) } label: { Image(systemName: "minus.circle") }
+                        .buttonStyle(.plain).accessibilityLabel("Remove \(item.filename)")
+                }.font(.caption)
+            }
+            nextButton("Make 4 designs", icon: "sparkles", action: generate)
+                .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                          || brief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            DisclosureGroup("Product and AI settings") {
+                VStack(alignment: .leading, spacing: 8) {
+                    TextField("Product family (optional)", text: $family)
+                    TextField("SKU (optional)", text: $sku)
                     Picker("Text provider", selection: $textProvider) {
                         ForEach(ProductionAIProvider.allCases) { Text($0.title).tag($0) }
                     }
                     if textProvider.requiresModel { TextField("Text model", text: $textModel) }
-                    Button("Generate Four Designs", action: generate).buttonStyle(.borderedProminent)
-                        .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                  || brief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    if !job.variants.isEmpty { variantActions(job) }
-                }.padding(18).textFieldStyle(.roundedBorder)
-            }.frame(width: 326)
-        }
+                }.padding(.top, 6)
+            }
+        }.textFieldStyle(.roundedBorder)
     }
 
     private func designCard(_ variant: NadeauVariant) -> some View {
@@ -290,74 +423,101 @@ struct NadeauView: View {
                     apply { try session.selectNadeau(variant.id) }
                 }.disabled(selected?.id == variant.id)
             }
-            Text(variant.plan.rationale).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            if !variant.plan.rationale.isEmpty {
+                Text(variant.plan.rationale).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
         }.padding(10).background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(selected?.id == variant.id ? PaperTexture.accent : .clear, lineWidth: 2))
     }
 
     private func variantActions(_ job: NadeauJob) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Divider()
-            Text("Designs and SKUs").font(.headline)
-            ForEach(job.variants) { item in
-                HStack {
-                    Toggle(isOn: Binding(get: { comparison.contains(item.id) }, set: { toggleComparison(item.id, $0) })) {
-                        Text(item.sku.isEmpty ? item.name : "\(item.name) · \(item.sku)").lineLimit(1)
-                    }.help("Include this version in the comparison")
-                    Spacer()
-                    if selected?.id == item.id { Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint).accessibilityLabel("Active design") }
-                    else { Button("Select") { apply { try session.selectNadeau(item.id) } }.buttonStyle(.plain).foregroundStyle(.tint) }
-                }
-            }
             if selected != nil {
-                Button("Edit Selected on Canvas") {
-                    if let id = selected?.id { apply { try session.selectNadeau(id) }; session.fit(); dismiss() }
-                }
-                Button("Duplicate as New SKU…") { skuName = ""; skuTitle = ""; showingSKU = true }
-                Menu("Import Magdobe Artwork") {
+                Button { session.fit(); dismiss() } label: { Label("Edit in Magdobe", systemImage: "pencil") }
+                    .controlSize(.large)
+                Menu("Add Magdobe artwork") {
                     ForEach(NadeauArtworkPlacement.allCases) { placement in
                         Button("\(placement.title)…") { importMagdobeArtwork(placement) }
                     }
                 }
-                Menu("Product Imagery") {
+                Menu("Add an image") {
                     Button("Generate with \(providers.imageProvider.title)", action: generateImage)
                     Button("Place Image…") { placeFile(barcode: false) }
                     Button("Place Barcode or QR Image…") { placeFile(barcode: true) }
                 }
             }
-            Button("Add and Lock Approved Copy…", action: openCopyEditor)
+            DisclosureGroup("Versions and approved copy") {
+                VStack(alignment: .leading, spacing: 9) {
+                    ForEach(job.variants) { item in
+                        HStack {
+                            Toggle(isOn: Binding(get: { comparison.contains(item.id) }, set: { toggleComparison(item.id, $0) })) {
+                                Text(item.sku.isEmpty ? item.name : "\(item.name) · \(item.sku)").lineLimit(1)
+                            }.help("Include this version in the comparison")
+                            Spacer()
+                            if selected?.id == item.id {
+                                Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint).accessibilityLabel("Active design")
+                            } else {
+                                Button("Select") { apply { try session.selectNadeau(item.id) } }.buttonStyle(.plain).foregroundStyle(.tint)
+                            }
+                        }
+                    }
+                    Button("Save side-by-side PDF…", action: exportComparison).disabled(comparison.count < 2)
+                    if selected != nil {
+                        Button("Duplicate for a new SKU…") { skuName = ""; skuTitle = ""; showingSKU = true }
+                    }
+                    Button("Add and lock approved text…", action: openCopyEditor)
+                }.padding(.top, 8)
+            }
         }
+    }
+
+    private var folded: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("See how your box folds").font(.title2.bold())
+            NadeauFoldView(project: project)
+        }.padding(20)
     }
 
     private func production(_ job: NadeauJob) -> some View {
         HStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 15) {
-                    Text("Review and export").font(.title2.bold())
-                    if let selected { Text([selected.name, selected.sku].filter { !$0.isEmpty }.joined(separator: " · ")).foregroundStyle(.secondary) }
+                    Text("Save or print your box").font(.title2.bold())
+                    Text("Save the project to keep editing. For print, check the file before making a PDF.")
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     if !ready {
-                        Label("Select a design and confirm the structural review before creating production files.", systemImage: "exclamationmark.circle")
+                        Label(job.allowsProduction ? "Choose artwork to unlock print tools." : "Review the box template to unlock print tools.",
+                              systemImage: "exclamationmark.circle")
                             .foregroundStyle(.secondary)
+                        Button(job.allowsProduction ? "Go to Art" : "Go to Box") { tab = job.allowsProduction ? .designs : .dieline }
                     }
-                    Button("Save Editable Project…") { dismiss(); session.saveProject(saveAs: true) }
-                    Button("Check with PressCheck", action: runPressCheck).disabled(!ready)
-                    Button("Export Full-Scale RGB Proof PDF…", action: exportProof).disabled(!ready)
-                    Button("Printer Profile and Production PDF/X…") { openProductionSetup() }.disabled(!ready)
-                    if hasPlacedImages {
-                        Button("Export Checked CMYK PDF with Images…", action: exportMixedCMYK).disabled(!ready)
+                    Button(action: runPressCheck) { Label("Check file with PressCheck", systemImage: "checkmark.shield") }
+                        .controlSize(.large).disabled(!ready)
+                    Button(action: openProductionSetup) { Label("Set up print PDF…", systemImage: "printer") }
+                        .controlSize(.large).disabled(!ready)
+                    if hasPlacedImages, project.production?.pdf?.target == .cmykPDF {
+                        Button("Save print PDF with images…", action: exportMixedCMYK).disabled(!ready)
                     }
-                    Button("Check a PDF’s Dimensions and Color…", action: checkPDF).disabled(project.production == nil)
-                    Text("PressCheck screens the physical-size SVG. Printer-profile export uses Ghostscript. PDF/X-4 applies to vector-only artwork.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Text("Production PDFs leave classified closed glue areas unprinted. Use the original dieline for tooling.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Divider()
-                    Text("Barcode and QR decoding").font(.headline)
-                    TextField("Expected values, one per line", text: $expectedCodes, axis: .vertical).lineLimit(2...4)
-                        .textFieldStyle(.roundedBorder)
-                    Button("Decode Selected Design", action: decodeDesign).disabled(!ready)
-                    Button("Decode Image or PDF…", action: decodeFile)
-                    Text("Decoding reads payloads and compares expected values. Formal print-quality grading requires a calibrated verifier.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    Button("Save full-size proof PDF…", action: exportProof).disabled(!ready)
+                    DisclosureGroup("More print tools", isExpanded: $showCheckDetails) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Button("Check a PDF’s size and color…", action: checkPDF).disabled(project.production == nil)
+                            if hasPlacedImages, project.production?.pdf?.target != .cmykPDF {
+                                Text("Use CMYK PDF setup to save a print PDF with placed images.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            Text("Production PDFs leave classified closed glue areas unprinted. Use the original box template for tooling.")
+                                .font(.caption).foregroundStyle(.secondary)
+                            Divider()
+                            Text("Read barcode or QR data").font(.headline)
+                            TextField("Expected values, one per line", text: $expectedCodes, axis: .vertical).lineLimit(2...4)
+                                .textFieldStyle(.roundedBorder)
+                            Button("Read codes on this box", action: decodeDesign).disabled(!ready)
+                            Button("Read codes from a file…", action: decodeFile)
+                            Text("This reads the encoded data. A calibrated verifier grades print quality.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }.padding(.top, 8)
+                    }
                 }.padding(22)
             }.frame(width: 418)
             Divider()
@@ -512,6 +672,27 @@ private extension NadeauView {
         title = selected?.title ?? ""
         sku = selected?.sku ?? ""
         comparison = Array(job.variants.suffix(4).map(\.id))
+        selectedPath = nextUnresolvedPath(job)
+        if job.reviewed { tab = .designs }
+    }
+
+    func loadSample() {
+        apply {
+            try NadeauSample.load(in: session)
+            loadJob()
+            session.fit()
+            tab = .fold
+            worker.status = "Sample box ready. Try folding and unfolding it."
+        }
+    }
+
+    func drawOnCanvas() {
+        apply {
+            try session.startNadeauDrawing()
+            session.fit()
+            session.selectTool(.pencil)
+            dismiss()
+        }
     }
 
     func importDieline() {
@@ -526,6 +707,7 @@ private extension NadeauView {
             let result = try worker.read(NadeauIntake.self, in: folder)
             guard document.revision == whenStarted else { throw NadeauError.changed }
             try session.importNadeau(result, source: source, name: url.lastPathComponent)
+            if let imported = job { selectedPath = nextUnresolvedPath(imported) }
             session.fit()
             worker.status = "Original embedded. Review the detected paths."
         }
@@ -595,7 +777,7 @@ private extension NadeauView {
         guard let job else { return }
         let stamp = document.revision
         let exactCopy = variant.flatMap { variant in project.shapes.first(where: { $0.id == variant.titleID })?.text }
-            ?? variant?.title ?? title
+            ?? variant.flatMap { $0.title.isEmpty ? nil : $0.title } ?? title
         let sourceBrief = variant != nil ? job.brief : brief
         let newFamily = variant != nil ? job.family : family
         let newSKU = variant?.sku ?? sku
@@ -673,7 +855,10 @@ private extension NadeauView {
         worker.perform("Importing editable Magdobe artwork…") { _ in
             let file = try await NadeauWorker.openFile(types: [.magnusVector], extensions: ["mvector"])
             let source = try JSONDecoder().decode(VectorProject.self, from: NadeauWorker.readFile(file, size: 160_000_000))
-            try session.placeNadeauArtwork(source, name: file.deletingPathExtension().lastPathComponent, placement: placement)
+            let isFirst = document.project.nadeau?.variants.isEmpty == true
+            try session.placeNadeauArtwork(source, name: file.deletingPathExtension().lastPathComponent,
+                                           placement: placement, startDesign: true)
+            if isFirst { loadJob() }
             worker.status = "Artwork imported into the active design."
         }
     }
@@ -707,7 +892,7 @@ private extension NadeauView {
             struct Comparison: Decodable { let path: String }
             let result = try worker.read(Comparison.self, in: folder)
             let path = try ProductionCheckWorker.containedFile(result.path, in: folder)
-            let url = try await NadeauWorker.save(Data(contentsOf: path), name: "NADEAU-comparison.pdf", type: .pdf)
+            let url = try await NadeauWorker.save(Data(contentsOf: path), name: "Nadeaumatic-comparison.pdf", type: .pdf)
             worker.status = "Saved \(url.lastPathComponent)"
         }
     }
@@ -717,7 +902,7 @@ private extension NadeauView {
         let source = project
         worker.perform("Sending the active design to local PressCheck…") { _ in
             let svg = try ProductionSVGExporter.data(source, spec: spec)
-            pressCheck = try await ProductionCheckWorker.check(svg: svg, filename: "NADEAU-production.svg", job: spec.jobData())
+            pressCheck = try await ProductionCheckWorker.check(svg: svg, filename: "Nadeaumatic-production.svg", job: spec.jobData())
             check = nil
         }
     }
@@ -733,7 +918,7 @@ private extension NadeauView {
             guard let check, !check.findings.contains(where: { $0.severity == "error" }) else {
                 throw NadeauError.message("The rendered proof failed its print-dimension or color check. Review the findings.")
             }
-            let url = try await NadeauWorker.save(draft.data, name: "NADEAU-RGB-proof.pdf", type: .pdf)
+            let url = try await NadeauWorker.save(draft.data, name: "Nadeaumatic-RGB-proof.pdf", type: .pdf)
             worker.status = "Saved \(url.lastPathComponent)"
         }
     }
@@ -768,7 +953,7 @@ private extension NadeauView {
             guard NadeauJob.hash(data) == receipt.sha256 else { throw ProductionPDFError.invalidResult }
             check = try worker.read(NadeauCheckResult.self, in: folder)
             pressCheck = nil
-            let url = try await NadeauWorker.save(data, name: "NADEAU-CMYK-production.pdf", type: .pdf)
+            let url = try await NadeauWorker.save(data, name: "Nadeaumatic-CMYK-production.pdf", type: .pdf)
             worker.status = "Saved \(url.lastPathComponent)"
         }
     }

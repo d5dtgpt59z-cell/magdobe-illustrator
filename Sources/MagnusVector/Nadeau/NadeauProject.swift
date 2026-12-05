@@ -173,7 +173,7 @@ enum NadeauError: LocalizedError {
         case .changed: "The packaging project changed while this operation was running. Run it again on the current document."
         case .review: "Review the structural roles, confirm the physical dimensions with your supplier, and select a design before production."
         case .source: "The dieline copy failed its integrity or size check."
-        case .printScale: "Keep the reviewed dieline trim dimensions for this export. NADEAU places the artwork at its original scale."
+        case .printScale: "Keep the reviewed box trim dimensions for this export. Nadeaumatic places the artwork at its original scale."
         case .noDesign: "Select an editable design to continue."
         case .message(let value): value
         }
@@ -186,7 +186,7 @@ extension VectorProject {
         return shapes.filter { $0.closed && job.classifications[$0.id] == .glue }
     }
 
-    func nadeauSnapshot(for id: UUID, guides: Bool) -> VectorProject {
+    func nadeauSnapshot(for id: UUID?, guides: Bool) -> VectorProject {
         guard let job = nadeau else { return self }
         var copy = self
         copy.nadeau = nil
@@ -195,6 +195,7 @@ extension VectorProject {
             for i in roots.indices {
                 if job.variants.contains(where: { $0.id == roots[i].id }) { roots[i].visible = roots[i].id == id }
                 if roots[i].id == job.guideLayer { roots[i].visible = guides }
+                if roots[i].id == job.copyLayer, id == nil { roots[i].visible = false }
             }
         }
         return copy

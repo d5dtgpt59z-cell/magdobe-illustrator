@@ -82,7 +82,7 @@ extension EditorSession {
     func newLayer(inside requestedParent: UUID? = nil) {
         let parent = requestedParent ?? document.project.nadeau?.selected
         guard document.project.nadeau == nil || parent != nil else {
-            error = "Create or select a NADEAU design before adding layers."
+            error = "Create or select a Nadeaumatic design before adding layers."
             return
         }
         let index = document.hierarchyIndex
@@ -155,7 +155,7 @@ extension EditorSession {
             }
         }
         if document.project.nadeau != nil, parent == nil {
-            error = "Select a NADEAU design before adding artwork."; return nil
+            error = "Select a Nadeaumatic design before adding artwork."; return nil
         }
         return Destination(parent: parent)
     }

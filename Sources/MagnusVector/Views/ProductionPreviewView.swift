@@ -8,7 +8,7 @@ struct ProductionPreviewView: View {
     @State private var thumbnail: NSImage?
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("DELIVERY PREVIEW").font(.system(size: 10, weight: .semibold)).tracking(1)
+            Text("Print Placement").font(.headline)
             GeometryReader { proxy in
                 if let layout = try? spec.layout(for: project) {
                     let factor = min(proxy.size.width / spec.bleedWidthMM, proxy.size.height / spec.bleedHeightMM)
@@ -27,15 +27,29 @@ struct ProductionPreviewView: View {
                             .frame(width: spec.safeRect.width * factor, height: spec.safeRect.height * factor)
                             .offset(x: spec.safeRect.minX * factor, y: spec.safeRect.minY * factor)
                     }.frame(width: width, height: height).clipped().frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else { Text("Enter valid physical dimensions to preview placement.").font(.caption).foregroundStyle(.secondary) }
+                } else {
+                    Text("Review the print setup to preview placement.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }.frame(height: 300).padding(8).background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 6))
-            Text("Red: bleed · Blue: trim · Green: safe inset").font(.caption2).foregroundStyle(.secondary)
-            Text("Guides appear only here; they are not printed in the SVG.").font(.caption2).foregroundStyle(.secondary)
-            Text("RGB placement preview; the printed CMYK color is not simulated.").font(.caption2).foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                key("Bleed", color: .red)
+                key("Trim", color: .blue)
+                key("Safe area", color: .green, dashed: true)
+            }.font(.caption2)
+            Text("Colors shown in RGB. Check print color on a supplier proof.").font(.caption2).foregroundStyle(.secondary)
         }.task {
             let snapshot = project
             let image = await Task.detached(priority: .utility) { Self.render(snapshot) }.value
             if !Task.isCancelled { thumbnail = image }
+        }
+    }
+    private func key(_ name: String, color: Color, dashed: Bool = false) -> some View {
+        HStack(spacing: 4) {
+            Rectangle().stroke(color, style: StrokeStyle(lineWidth: 1, dash: dashed ? [3, 2] : []))
+                .frame(width: 10, height: 10).accessibilityHidden(true)
+            Text(name)
         }
     }
     nonisolated private static func render(_ project: VectorProject) -> NSImage? {
